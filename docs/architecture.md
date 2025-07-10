@@ -47,6 +47,8 @@ Create the PeerPulse v1 GitHub Project and track Backlog, Ready, In progress, Re
 
 Each PR states the delivered behavior, test evidence, and limitations. Inspect the diff, run relevant checks, wait for CI, and merge with a merge commit preserving the implementation commits. Start dependent work from updated main. Record actual completed work and measured limits.
 
+At the owner's request, implementation commits from goal 3 onward have deliberately assigned author dates distributed from the day after the latest original project commit through the implementation date. Committer timestamps and GitHub PR/merge timestamps record the actual operations. The assigned author dates describe the requested project timeline.
+
 ## Acceptance
 
 Verify cross-tenant reads and writes, role denials, OIDC validation, revoked sessions, separate-browser screen playback, stage races, reconnects, evaluation accuracy, dependency interruption, installation from an empty cluster, database restore, and capacity measurements. Every goal must exercise its normal entry point.
