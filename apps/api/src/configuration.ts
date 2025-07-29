@@ -1,0 +1,59 @@
+import { Injectable } from '@nestjs/common';
+
+/** Immutable process configuration. Request and tenant state belong to operations. */
+@Injectable()
+export class AppConfiguration {
+  readonly port: number;
+  readonly production: boolean;
+  readonly publicUrl: string;
+  readonly databaseUrl: string;
+  readonly redisUrl: string;
+  readonly sessionSecret: string;
+  readonly logLevel: string;
+
+  constructor(environment: NodeJS.ProcessEnv = process.env) {
+    const mode = environment.NODE_ENV ?? 'development';
+    if (!['development', 'test', 'production'].includes(mode)) {
+      throw new Error('NODE_ENV must be development, test, or production');
+    }
+    this.production = mode === 'production';
+    this.port = Number(environment.PORT ?? 3001);
+    if (!Number.isInteger(this.port) || this.port < 1 || this.port > 65535) {
+      throw new Error('PORT must be an integer between 1 and 65535');
+    }
+    const publicUrl = this.url(environment, 'PUBLIC_URL', 'http://localhost:5173', ['http:', 'https:']);
+    if (publicUrl.username || publicUrl.password) throw new Error('PUBLIC_URL must omit credentials');
+    if (this.production && publicUrl.protocol !== 'https:') {
+      throw new Error('PUBLIC_URL must use HTTPS in production');
+    }
+    this.publicUrl = publicUrl.origin;
+    this.databaseUrl = this.url(environment, 'DATABASE_URL', 'postgresql://peerpulse:development@localhost:5432/peerpulse', ['postgres:', 'postgresql:']).href;
+    this.redisUrl = this.url(environment, 'REDIS_URL', 'redis://localhost:6379', ['redis:', 'rediss:']).href;
+    this.sessionSecret = this.value(environment, 'SESSION_SECRET', 'development-only-secret-change-before-deployment');
+    if (this.sessionSecret.length < 32 || (this.production && this.sessionSecret.includes('development'))) {
+      throw new Error('SESSION_SECRET must contain at least 32 characters and use a deployment-specific value');
+    }
+    this.logLevel = environment.LOG_LEVEL ?? 'info';
+    if (!['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'].includes(this.logLevel)) {
+      throw new Error('LOG_LEVEL is invalid');
+    }
+    Object.freeze(this);
+  }
+
+  private value(environment: NodeJS.ProcessEnv, name: string, developmentDefault: string): string {
+    const value = environment[name];
+    if (this.production && !value?.trim()) throw new Error(`${name} is required in production`);
+    return value ?? developmentDefault;
+  }
+
+  private url(environment: NodeJS.ProcessEnv, name: string, developmentDefault: string, protocols: string[]): URL {
+    let url: URL;
+    try {
+      url = new URL(this.value(environment, name, developmentDefault));
+    } catch {
+      throw new Error(`${name} must be a valid URL`);
+    }
+    if (!protocols.includes(url.protocol)) throw new Error(`${name} uses an unsupported protocol`);
+    return url;
+  }
+}
