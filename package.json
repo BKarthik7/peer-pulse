@@ -10,10 +10,10 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/api && npm run build -w @peer-pulse/web",
-    "typecheck": "npm run build -w @peer-pulse/contracts && npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/logging && npm run build -w @peer-pulse/api && npm run build -w @peer-pulse/web",
+    "typecheck": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/logging && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "dev:api": "npm run build -w @peer-pulse/contracts && npm run dev -w @peer-pulse/api",
+    "dev:api": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/logging && npm run dev -w @peer-pulse/api",
     "dev:web": "npm run dev -w @peer-pulse/web"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import type { HealthResponse } from '@peer-pulse/contracts';
-import { AppConfiguration } from './configuration.js';
+import { LoggingModule } from './logging.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -12,6 +12,6 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  providers: [{ provide: AppConfiguration, useFactory: () => new AppConfiguration() }],
+  imports: [LoggingModule],
 })
 export class AppModule {}
