@@ -15,7 +15,7 @@ export class RequestContextMiddleware implements NestMiddleware {
     response.setHeader('x-content-type-options', 'nosniff');
     response.setHeader('cache-control', 'no-store');
     withLogContext(context, () => {
-      response.once('finish', () => withLogContext(context, () => {
+      response.once('finish', () => withLogContext({ ...context, ...response.locals.authLogContext }, () => {
         this.logger.info('http.completed', {
           method: request.method,
           route: request.route?.path ?? 'unmatched',
