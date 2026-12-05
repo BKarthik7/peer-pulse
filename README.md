@@ -20,3 +20,16 @@ A fresh implementation of a platform for team presentations and peer evaluation.
 The implementation follows the [architecture and delivery decisions](docs/architecture.md).
 
 The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main.
+
+## Run the workspace
+
+Use Node.js 24 LTS, then install and check the workspace.
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+Start the API with `npm run dev:api` and the frontend in a second terminal with `npm run dev:web`. The frontend proxies `/api` and `/auth` to the API on port 3001. The health endpoint is `GET /api/health`.

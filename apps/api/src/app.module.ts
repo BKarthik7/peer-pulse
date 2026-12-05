@@ -1,0 +1,13 @@
+import { Controller, Get, Module } from '@nestjs/common';
+import type { HealthResponse } from '@peer-pulse/contracts';
+
+@Controller('api/health')
+export class HealthController {
+  @Get()
+  health(): HealthResponse {
+    return { status: 'ok', service: 'peer-pulse-api' };
+  }
+}
+
+@Module({ controllers: [HealthController] })
+export class AppModule {}

@@ -1,0 +1,24 @@
+{
+  "name": "peer-pulse",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/api && npm run build -w @peer-pulse/web",
+    "typecheck": "npm run build -w @peer-pulse/contracts && npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "dev:api": "npm run build -w @peer-pulse/contracts && npm run dev -w @peer-pulse/api",
+    "dev:web": "npm run dev -w @peer-pulse/web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
