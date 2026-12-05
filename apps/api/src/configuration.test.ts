@@ -20,3 +20,11 @@ it('creates immutable process configuration', () => {
   expect(config.publicUrl).toBe('http://localhost:5173');
   expect(Object.isFrozen(config)).toBe(true);
 });
+
+it('limits identity providers to explicitly trusted HTTP origins', () => {
+  expect(() => new AppConfiguration({ OIDC_ALLOWED_ORIGINS: 'ftp://example.test' })).toThrow('OIDC_ALLOWED_ORIGINS');
+  expect(() => new AppConfiguration({ OIDC_ALLOWED_ORIGINS: 'https://example.test/realm' })).toThrow('OIDC_ALLOWED_ORIGINS');
+  const config = new AppConfiguration({ OIDC_ALLOWED_ORIGINS: 'https://sso.example.test' });
+  expect(config.oidcAllowedOrigins).toEqual(['https://sso.example.test']);
+  expect(Object.isFrozen(config.oidcAllowedOrigins)).toBe(true);
+});

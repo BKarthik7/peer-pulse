@@ -10,6 +10,7 @@ export class AppConfiguration {
   readonly redisUrl: string;
   readonly sessionSecret: string;
   readonly logLevel: string;
+  readonly oidcAllowedOrigins: readonly string[];
 
   constructor(environment: NodeJS.ProcessEnv = process.env) {
     const mode = environment.NODE_ENV ?? 'development';
@@ -36,6 +37,15 @@ export class AppConfiguration {
     this.logLevel = environment.LOG_LEVEL ?? 'info';
     if (!['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'].includes(this.logLevel)) {
       throw new Error('LOG_LEVEL is invalid');
+    }
+    try {
+      const origins = this.value(environment, 'OIDC_ALLOWED_ORIGINS', 'http://localhost:8080,http://keycloak:8080').split(',').map(value => new URL(value.trim()));
+      if (origins.some(url => !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash || (this.production && url.protocol !== 'https:'))) {
+        throw new Error('Invalid origin');
+      }
+      this.oidcAllowedOrigins = Object.freeze(origins.map(url => url.origin));
+    } catch {
+      throw new Error('OIDC_ALLOWED_ORIGINS must list valid trusted provider origins');
     }
     Object.freeze(this);
   }
