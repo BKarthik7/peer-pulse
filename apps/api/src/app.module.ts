@@ -1,6 +1,9 @@
-import { Controller, Get, Module } from '@nestjs/common';
+import { Controller, Get, Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
 import type { HealthResponse } from '@peer-pulse/contracts';
 import { LoggingModule } from './logging.js';
+import { ApiExceptionFilter } from './errors.js';
+import { RequestContextMiddleware } from './request-context.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -13,5 +16,10 @@ export class HealthController {
 @Module({
   controllers: [HealthController],
   imports: [LoggingModule],
+  providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RequestContextMiddleware).forRoutes('{*path}');
+  }
+}

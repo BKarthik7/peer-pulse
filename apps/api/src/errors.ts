@@ -1,0 +1,37 @@
+import { Catch, HttpException, Inject, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
+import { StructuredLogger, currentLogContext, createLogContext } from '@peer-pulse/logging';
+import type { Response } from 'express';
+import { randomUUID } from 'node:crypto';
+
+export class ApiError extends Error {
+  constructor(readonly code: string, readonly status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+@Catch()
+export class ApiExceptionFilter implements ExceptionFilter {
+  constructor(@Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
+
+  catch(error: unknown, host: ArgumentsHost): void {
+    const response = host.switchToHttp().getResponse<Response>();
+    let status = 500;
+    let code = 'INTERNAL_ERROR';
+    let message = 'An unexpected error occurred. Use the error reference when reporting this problem.';
+    if (error instanceof ApiError) {
+      status = error.status;
+      code = error.code;
+      message = error.message;
+    } else if (error instanceof HttpException) {
+      status = error.getStatus();
+      code = status === 404 ? 'NOT_FOUND' : 'INVALID_REQUEST';
+      message = status === 404 ? 'The requested resource was not found.' : 'The request could not be processed.';
+    }
+    const errorId = status >= 500 ? this.logger.failure(error, { statusCode: status }).errorId : randomUUID();
+    if (status < 500) this.logger.warn('request.rejected', { statusCode: status, code, errorId });
+    response.status(status).json({
+      error: { code, message, errorId, traceId: (currentLogContext() ?? createLogContext()).traceId },
+    });
+  }
+}
