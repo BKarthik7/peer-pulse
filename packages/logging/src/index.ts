@@ -7,6 +7,7 @@ export interface LogContext {
   operationId: string;
   tenantId?: string;
   connectionId?: string;
+  actorHash?: string;
 }
 
 export interface LogSink {

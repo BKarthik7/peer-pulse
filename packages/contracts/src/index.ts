@@ -23,3 +23,9 @@ export interface LoginSessionView {
   expiresAt: string;
   csrfToken: string;
 }
+
+export const TENANT_PERMISSIONS = [
+  'tenant.configure', 'members.manage', 'classes.manage', 'teams.manage',
+  'sessions.host', 'sessions.join', 'evaluations.submit', 'results.read',
+] as const;
+export type TenantPermission = typeof TENANT_PERMISSIONS[number];
