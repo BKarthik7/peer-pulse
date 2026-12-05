@@ -8,6 +8,7 @@ import { DatabaseModule } from './database.js';
 import { AuthModule } from './auth.controller.js';
 import { AuthorizationModule } from './authorization.js';
 import { MembershipModule } from './membership.controller.js';
+import { AcademicModule } from './class.controller.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -19,7 +20,7 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule],
+  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
