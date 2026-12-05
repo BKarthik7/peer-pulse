@@ -1,0 +1,31 @@
+import { boolean, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { TENANT_ROLES } from '@peer-pulse/contracts';
+
+export const pulse = pgSchema('pulse');
+export const tenantRole = pulse.enum('tenant_role', TENANT_ROLES);
+
+export const tenants = pulse.table('tenants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  oidcIssuer: text('oidc_issuer').notNull(),
+  oidcClientId: text('oidc_client_id').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const identities = pulse.table('identities', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  issuer: text('issuer').notNull(),
+  subject: text('subject').notNull(),
+  displayName: text('display_name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [uniqueIndex('identity_issuer_subject').on(table.issuer, table.subject)]);
+
+export const memberships = pulse.table('memberships', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => identities.id, { onDelete: 'cascade' }),
+  role: tenantRole('role').notNull(),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.tenantId, table.userId] })]);
