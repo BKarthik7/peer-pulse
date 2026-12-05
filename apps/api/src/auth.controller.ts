@@ -5,12 +5,16 @@ import { OidcService } from './oidc.service.js';
 import { OidcFlowRepository } from './oidc.repository.js';
 import { TenantRepository } from './tenant.repository.js';
 import { AppConfiguration } from './configuration.js';
+import { LoginSessionRepository } from './login-session.repository.js';
+import { LoginSessionService } from './login-session.service.js';
+import { LoginSessionController } from './login-session.controller.js';
 
 @Controller()
 export class AuthController {
   constructor(
     @Inject(OidcService) private readonly oidc: OidcService,
     @Inject(AppConfiguration) private readonly config: AppConfiguration,
+    @Inject(LoginSessionService) private readonly sessions: LoginSessionService,
   ) {}
 
   @Get('api/tenants/:slug')
@@ -34,9 +38,18 @@ export class AuthController {
     const name = this.oidc.cookieName(state);
     const cookies = parseCookie(request.headers.cookie ?? '');
     response.clearCookie(name, { httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/' });
-    response.json(await this.oidc.finish(slug, currentUrl, cookies[name]));
+    const principal = await this.oidc.finish(slug, currentUrl, cookies[name]);
+    const session = await this.sessions.create(principal);
+    response.cookie(this.sessions.cookieName(principal.tenantId), session.token, {
+      httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/', expires: session.expiresAt,
+    });
+    response.redirect(`/t/${encodeURIComponent(slug)}`);
   }
 }
 
-@Module({ controllers: [AuthController], providers: [OidcService, OidcFlowRepository, TenantRepository], exports: [TenantRepository] })
+@Module({
+  controllers: [AuthController, LoginSessionController],
+  providers: [OidcService, OidcFlowRepository, TenantRepository, LoginSessionRepository, LoginSessionService],
+  exports: [TenantRepository, LoginSessionService],
+})
 export class AuthModule {}

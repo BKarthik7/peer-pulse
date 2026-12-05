@@ -143,8 +143,12 @@ it('completes browser-bound PKCE authentication and uses the database role', asy
   expect(login.authorization.searchParams.get('scope')).toContain('openid');
   const code = provider.issue(login.authorization, subject);
   const response = await callback(login.authorization, code, login.cookie);
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ tenantId, userId, role: 'teacher' });
+  expect(response.status).toBe(302);
+  expect(response.headers.get('location')).toBe(`/t/${slug}`);
+  const sessionCookie = response.headers.getSetCookie().find(cookie => cookie.startsWith('pp-session-'))!.split(';')[0]!;
+  const current = await fetch(`${apiUrl}/api/tenants/${tenantId}/auth/session`, { headers: { cookie: sessionCookie } });
+  expect(current.status).toBe(200);
+  expect((await current.json()).principal).toMatchObject({ tenantId, userId, role: 'teacher' });
   const replay = await callback(login.authorization, code, login.cookie);
   expect(replay.status).toBe(400);
 });
@@ -161,7 +165,7 @@ it('binds callbacks to the initiating browser and institution', async () => {
   const code = provider.issue(login.authorization, subject);
   expect((await callback(login.authorization, code)).status).toBe(400);
   expect((await callback(login.authorization, code, login.cookie, secondSlug)).status).toBe(400);
-  expect((await callback(login.authorization, code, login.cookie)).status).toBe(200);
+  expect((await callback(login.authorization, code, login.cookie)).status).toBe(302);
 });
 
 it('rejects expired sign-in state before exchanging the authorization code', async () => {
