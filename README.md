@@ -17,4 +17,6 @@ A fresh implementation of a platform for team presentations and peer evaluation.
 2. Review their presentation, team management, and evaluation workflows to define the first release.
 3. Build and test the new application on `main`.
 
-The application stack and first-release requirements will be chosen when implementation begins.
+The implementation follows the [architecture and delivery decisions](docs/architecture.md).
+
+The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main.

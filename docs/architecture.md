@@ -1,0 +1,52 @@
+# Architecture and delivery decisions
+
+## Application boundaries
+
+Use a TypeScript workspace with a React/Vite web application, a modular NestJS API, shared contracts, and a reusable logging package. Controllers validate transport inputs, services enforce business rules, and repositories access PostgreSQL. Dependency injection owns singleton database pools, Redis clients, loggers, and media clients. Tenant and user context travel explicitly through operations.
+
+PostgreSQL owns institutions, memberships, academic records, login sessions, meeting state, and evaluation data. Redis owns expiring presence, rate limits, and realtime fanout. A transactional outbox connects committed changes with retriable delivery.
+
+## Tenant and authorization boundaries
+
+Each institution is a tenant. A person may belong to multiple institutions with different roles. OIDC issuer and subject identify the person. Explicit memberships authorize tenant access. Self-hosted Keycloak provides development identities for two institutions.
+
+| Role | Authority |
+| --- | --- |
+| admin | Institution configuration, SSO, memberships, roles, all institution records |
+| lab_instructor | Classes, rosters, teacher assignments, institution sessions and results |
+| teacher | Assigned classes, projects, teams, sessions, rubrics and results |
+| peer | Authorized sessions, permitted team actions, eligible evaluations |
+
+Stage publishing and moderation are session capabilities. Tenant-qualified relationships, database row-level security, resource assignment checks, and media grants enforce isolation. A restricted runtime database role operates inside transaction-local tenant context. Administrative provisioning uses a separate command and database role.
+
+Opaque login-session tokens are hashed in PostgreSQL. Cookies are HttpOnly and secure in HTTPS environments. Expiry, logout, revocation, CSRF checks, and media disconnection enforce session termination.
+
+## Meetings and media
+
+LiveKit delivers WebRTC media using self-hosted signaling, SFU, and TURN. Up to twelve participants publish camera or microphone tracks. One authorized participant publishes a screen at a time. Short-lived grants are scoped to a tenant-qualified room and participant. Server permission updates enforce handoff and demotion.
+
+Session states are draft, lobby, live, and closed. Presentation rounds are queued, presenting, evaluating, and completed. Persist revisions and server deadlines. Clients recover through snapshots after reconnect or event gaps. Screen capture begins from a user gesture and requires renewed browser consent when capture ends.
+
+The target is 500 attendees per room. A load harness records achieved capacity and failure rates against specified hardware. LiveKit hosts a room on one media node, so horizontal replicas alone cannot prove this target.
+
+## Evaluations
+
+Validate and preview roster imports. Enforce class membership, team-size limits, and one team per student per project. Rubrics support rating and text fields and are frozen for each round. Eligible peers submit once per round, excluding their own team, within server-enforced deadlines. Submission retries are idempotent. Authorized staff access persisted responses, real aggregates, and CSV exports.
+
+## Operations
+
+Provide Docker images, a local Kubernetes configuration, and Helm charts. NGINX Gateway Fabric routes HTTPS and WebSockets. Media uses explicitly published UDP/TCP and TURN ports. Persistence, readiness probes, resource requests, graceful shutdown, and backup/restore are part of deployment.
+
+The logging package provides structured JSON, OpenTelemetry-compatible trace IDs, operation IDs, connection IDs, error references, and sanitized error fingerprints. Redact credentials and sensitive payloads. Fluent Bit ships logs through Logstash to Elasticsearch and Kibana using free Basic features. Application availability survives logging failures.
+
+All default runtime services are self-hosted. Dependency downloads and GitHub development workflows require access to their registries and GitHub. Local certificates support development. Charts parameterize domains, secrets, certificates, and media node addresses.
+
+## Incremental workflow
+
+Create the PeerPulse v1 GitHub Project and track Backlog, Ready, In progress, Review, and Done. Work through focused issues in dependency order. Name branches `feat/<issue>-<goal>` and reference the issue in each PR. Aim for one or two implementation files plus relevant tests. Keep scaffolding and migrations cohesive when more files are needed.
+
+Each PR states the delivered behavior, test evidence, and limitations. Inspect the diff, run relevant checks, wait for CI, and merge with a merge commit preserving the implementation commits. Start dependent work from updated main. Record actual completed work and measured limits.
+
+## Acceptance
+
+Verify cross-tenant reads and writes, role denials, OIDC validation, revoked sessions, separate-browser screen playback, stage races, reconnects, evaluation accuracy, dependency interruption, installation from an empty cluster, database restore, and capacity measurements. Every goal must exercise its normal entry point.
