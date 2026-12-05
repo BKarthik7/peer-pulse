@@ -33,3 +33,5 @@ npm run build
 ```
 
 Start the API with `npm run dev:api` and the frontend in a second terminal with `npm run dev:web`. The frontend proxies `/api` and `/auth` to the API on port 3001. The health endpoint is `GET /api/health`.
+
+Tests launch an isolated PostgreSQL 18 process using development-only binaries, or use an explicitly configured `TEST_DATABASE_URL`. Migrations run with the separate owner connection in `MIGRATION_DATABASE_URL` using `npm run db:migrate`. Every API database operation assumes the restricted `peerpulse_app` role inside a transaction. The login used by `DATABASE_URL` must be permitted to assume that role.

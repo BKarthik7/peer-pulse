@@ -4,6 +4,7 @@ import type { HealthResponse } from '@peer-pulse/contracts';
 import { LoggingModule } from './logging.js';
 import { ApiExceptionFilter } from './errors.js';
 import { RequestContextMiddleware } from './request-context.js';
+import { DatabaseModule } from './database.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -15,7 +16,7 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  imports: [LoggingModule],
+  imports: [LoggingModule, DatabaseModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
