@@ -4,10 +4,10 @@ import { TENANT_ROLES } from '@peer-pulse/contracts';
 import { AuthorizationModule, TenantAuthGuard, PermissionGuard, RequirePermission, type AuthenticatedRequest } from './authorization.js';
 import { MembershipService } from './membership.service.js';
 import { MembershipRepository } from './membership.repository.js';
-import { parseInput } from './validation.js';
+import { oidcSubjectSchema, parseInput } from './validation.js';
 
 const updateSchema = z.object({ role: z.enum(TENANT_ROLES).optional(), active: z.boolean().optional() }).strict().refine(value => Object.keys(value).length > 0);
-const provisionSchema = z.object({ subject: z.string().trim().min(1).max(255), displayName: z.string().trim().min(1).max(200), role: z.enum(TENANT_ROLES) }).strict();
+const provisionSchema = z.object({ subject: oidcSubjectSchema, displayName: z.string().trim().min(1).max(200), role: z.enum(TENANT_ROLES) }).strict();
 const querySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), after: z.uuid().optional() }).strict();
 
 @Controller('api/tenants/:tenantId/members')
@@ -38,5 +38,5 @@ export class MembershipController {
   }
 }
 
-@Module({ imports: [AuthorizationModule], controllers: [MembershipController], providers: [MembershipService, MembershipRepository] })
+@Module({ imports: [AuthorizationModule], controllers: [MembershipController], providers: [MembershipService, MembershipRepository], exports: [MembershipRepository] })
 export class MembershipModule {}

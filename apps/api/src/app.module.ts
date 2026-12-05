@@ -9,6 +9,8 @@ import { AuthModule } from './auth.controller.js';
 import { AuthorizationModule } from './authorization.js';
 import { MembershipModule } from './membership.controller.js';
 import { AcademicModule } from './class.controller.js';
+import { json } from 'express';
+import { RosterModule } from './roster.controller.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -20,11 +22,11 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule],
+  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule, RosterModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestContextMiddleware).forRoutes('{*path}');
+    consumer.apply(RequestContextMiddleware, json({ limit: '1mb' })).forRoutes('{*path}');
   }
 }

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import type { TenantRole } from '@peer-pulse/contracts';
-import { DatabaseService } from './database.js';
+import { DatabaseService, type TenantDatabase } from './database.js';
 import { auditEvents, identities, memberships } from './schema.js';
 import { currentLogContext } from '@peer-pulse/logging';
 
@@ -45,12 +45,16 @@ export class MembershipRepository {
       await db.execute(sql`select pg_advisory_xact_lock(hashtext(${'membership:' + tenantId}))`);
       const actors = await db.select({ role: memberships.role }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, actorId), eq(memberships.active, true)));
       authorize(actors[0]?.role);
-      const result = await db.execute<{ user_id: string }>(sql`select pulse.provision_member(${actorId}::uuid, ${input.subject}, ${input.displayName}, ${input.role}::pulse.tenant_role) as user_id`);
-      const userId = result.rows[0]!.user_id;
-      await db.insert(auditEvents).values({ tenantId, actorId, subjectId: userId, event: 'membership.provisioned', traceId: currentLogContext()?.traceId, details: { requestedRole: input.role } });
-      const rows = await db.select().from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, userId)));
-      return rows[0]!;
+      return this.provisionIn(db, tenantId, actorId, input);
     });
+  }
+
+  async provisionIn(db: TenantDatabase, tenantId: string, actorId: string, input: { subject: string; displayName: string; role: TenantRole }) {
+    const result = await db.execute<{ user_id: string }>(sql`select pulse.provision_member(${actorId}::uuid, ${input.subject}, ${input.displayName}, ${input.role}::pulse.tenant_role) as user_id`);
+    const userId = result.rows[0]!.user_id;
+    await db.insert(auditEvents).values({ tenantId, actorId, subjectId: userId, event: 'membership.provisioned', traceId: currentLogContext()?.traceId, details: { requestedRole: input.role } });
+    const rows = await db.select().from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, userId)));
+    return rows[0]!;
   }
 
   async audit(tenantId: string) {

@@ -27,6 +27,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       status = error.getStatus();
       code = status === 404 ? 'NOT_FOUND' : 'INVALID_REQUEST';
       message = status === 404 ? 'The requested resource was not found.' : 'The request could not be processed.';
+    } else if (error instanceof Error && 'type' in error && error.type === 'entity.too.large') {
+      status = 413;
+      code = 'PAYLOAD_TOO_LARGE';
+      message = 'The request exceeds the one-megabyte upload limit.';
     }
     const errorId = status >= 500 ? this.logger.failure(error, { ...response.locals.authLogContext, statusCode: status }).errorId : randomUUID();
     if (status < 500) this.logger.warn('request.rejected', { ...response.locals.authLogContext, statusCode: status, code, errorId });

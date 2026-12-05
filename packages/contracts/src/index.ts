@@ -29,3 +29,17 @@ export const TENANT_PERMISSIONS = [
   'sessions.host', 'sessions.join', 'evaluations.submit', 'results.read',
 ] as const;
 export type TenantPermission = typeof TENANT_PERMISSIONS[number];
+
+export interface RosterRow {
+  row: number;
+  subject: string;
+  displayName: string;
+  studentReference?: string;
+}
+
+export interface RosterPreview {
+  digest: string;
+  rowCount: number;
+  rows: Array<RosterRow & { userId?: string; action: 'enroll' | 'provision' }>;
+  errors: Array<{ row: number; message: string }>;
+}
