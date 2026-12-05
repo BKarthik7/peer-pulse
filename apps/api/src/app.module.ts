@@ -5,6 +5,7 @@ import { LoggingModule } from './logging.js';
 import { ApiExceptionFilter } from './errors.js';
 import { RequestContextMiddleware } from './request-context.js';
 import { DatabaseModule } from './database.js';
+import { AuthModule } from './auth.controller.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -16,7 +17,7 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  imports: [LoggingModule, DatabaseModule],
+  imports: [LoggingModule, DatabaseModule, AuthModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
