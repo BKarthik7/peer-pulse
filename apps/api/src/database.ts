@@ -3,7 +3,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { StructuredLogger, createLogContext, currentLogContext, withLogContext } from '@peer-pulse/logging';
 import { AppConfiguration } from './configuration.js';
-import { ApiError } from './errors.js';
+import { requireTenantId } from './security.js';
 
 export type TenantDatabase = NodePgDatabase;
 
@@ -20,10 +20,8 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   tenant<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>): Promise<T> {
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(tenantId)) {
-      throw new ApiError('INVALID_TENANT', 400, 'A valid tenant identifier is required.');
-    }
-    return withLogContext({ ...(currentLogContext() ?? createLogContext()), tenantId }, () => this.transaction(tenantId, operation));
+    const verifiedTenantId = requireTenantId(tenantId);
+    return withLogContext({ ...(currentLogContext() ?? createLogContext()), tenantId: verifiedTenantId }, () => this.transaction(verifiedTenantId, operation));
   }
 
   control<T>(operation: (database: TenantDatabase) => Promise<T>): Promise<T> {

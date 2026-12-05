@@ -16,3 +16,10 @@ export interface Principal {
   role: TenantRole;
   displayName: string;
 }
+
+export interface LoginSessionView {
+  sessionId: string;
+  principal: Principal;
+  expiresAt: string;
+  csrfToken: string;
+}

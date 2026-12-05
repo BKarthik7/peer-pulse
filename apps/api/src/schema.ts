@@ -1,4 +1,4 @@
-import { boolean, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, foreignKey, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { TENANT_ROLES } from '@peer-pulse/contracts';
 
 export const pulse = pgSchema('pulse');
@@ -40,3 +40,17 @@ export const oidcFlows = pulse.table('oidc_flows', {
   clientId: text('client_id').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 }, table => [primaryKey({ columns: [table.tenantId, table.stateHash] })]);
+
+export const loginSessions = pulse.table('login_sessions', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, table => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [memberships.tenantId, memberships.userId] }).onDelete('cascade'),
+]);
