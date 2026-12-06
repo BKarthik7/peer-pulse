@@ -100,7 +100,7 @@ export function secretManifests(state, settings, files, certificate, privateKey)
     stun_servers: [`127.0.0.1:${settings.turnUdpPort}`],
   });
   Object.assign(media.turn, {
-    domain: 'localhost',
+    domain: 'turn.localhost',
     udp_port: settings.turnUdpPort,
     tls_port: settings.turnTlsPort,
     cert_file: '/etc/turn/tls.crt',
@@ -139,12 +139,21 @@ export async function configureKubernetes(options = {}) {
     if (result.error || result.status !== 0)
       throw new Error('Local certificate generation or validation failed');
   };
-  let certificateExists = false;
-  try {
-    await access(resolve(directory, 'tls.crt'));
-    certificateExists = true;
-  } catch {}
-  if (!certificateExists) {
+  const exists = async (name) => {
+    try {
+      await access(resolve(directory, name));
+      return true;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  };
+  const caExists = await exists('ca.crt');
+  if (caExists !== (await exists('ca.key')))
+    throw new Error(
+      'Existing local CA is incomplete; restore its matching certificate and private key',
+    );
+  if (!caExists) {
     openssl([
       'req',
       '-x509',
@@ -165,13 +174,24 @@ export async function configureKubernetes(options = {}) {
       '-addext',
       'keyUsage=critical,keyCertSign,cRLSign',
     ]);
+  }
+  openssl(['x509', '-in', 'ca.crt', '-checkend', '86400', '-noout']);
+  const certificateExists = await exists('tls.crt');
+  if (certificateExists) openssl(['verify', '-CAfile', 'ca.crt', 'tls.crt']);
+  const validHost =
+    certificateExists &&
+    spawnSync(
+      'openssl',
+      ['verify', '-CAfile', 'ca.crt', '-verify_hostname', 'turn.localhost', 'tls.crt'],
+      { cwd: directory, stdio: 'ignore' },
+    ).status === 0;
+  if (!certificateExists || !validHost) {
+    const keyExists = await exists('tls.key');
     openssl([
       'req',
-      '-newkey',
-      'rsa:3072',
-      '-nodes',
-      '-keyout',
-      'tls.key',
+      ...(keyExists
+        ? ['-new', '-key', 'tls.key']
+        : ['-newkey', 'rsa:3072', '-nodes', '-keyout', 'tls.key']),
       '-out',
       'tls.csr',
       '-subj',
@@ -179,7 +199,7 @@ export async function configureKubernetes(options = {}) {
     ]);
     await privateFile(
       'certificate.ext',
-      'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n',
+      'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:turn.localhost,IP:127.0.0.1\n',
     );
     openssl([
       'x509',

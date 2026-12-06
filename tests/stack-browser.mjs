@@ -264,7 +264,9 @@ try {
   ).flat();
   assert(ice.length > 0, 'The browser must receive explicit self-hosted ICE servers');
   assert(
-    ice.every((url) => /^(stun|turn|turns):(localhost|127\.0\.0\.1)(:\d+)?(\?.*)?$/.test(url)),
+    ice.every((url) =>
+      /^(stun|turn|turns):(localhost|turn\.localhost|127\.0\.0\.1)(:\d+)?(\?.*)?$/.test(url),
+    ),
     'ICE discovery must not use public providers',
   );
   const other = state.tenants[1];
