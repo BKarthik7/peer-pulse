@@ -27,6 +27,7 @@ x-bootstrap: &bootstrap
     OBSERVABILITY_CA_FILE: /run/tls/ca.crt
   volumes:
     - ./scripts/observability-bootstrap.mjs:/workspace/scripts/observability-bootstrap.mjs:ro
+    - ./deploy/observability/bootstrap.mjs:/workspace/deploy/observability/bootstrap.mjs:ro
     - ./deploy/observability/dashboard.mjs:/workspace/deploy/observability/dashboard.mjs:ro
     - ./.local/observability/ca.crt:/run/tls/ca.crt:ro
   cap_drop: [ALL]
@@ -60,7 +61,7 @@ services:
     logging: *operational-logs
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91
     user: "1000:0"
     environment:
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
@@ -88,7 +89,7 @@ services:
     depends_on: { elasticsearch: { condition: service_healthy } }
 
   logstash:
-    image: docker.elastic.co/logstash/logstash:9.5.7
+    image: docker.elastic.co/logstash/logstash:9.5.7@sha256:f5a6622629188d48b9e45ddc659384b35e097931ca2ea09df4394508ba900c21
     user: "1000:0"
     environment:
       LS_JAVA_OPTS: -Xms256m -Xmx256m -XX:MaxDirectMemorySize=128m
@@ -113,7 +114,7 @@ services:
     logging: *operational-logs
 
   kibana:
-    image: docker.elastic.co/kibana/kibana:9.5.7
+    image: docker.elastic.co/kibana/kibana:9.5.7@sha256:e34ecf8da9b5d858cbdff21a9049b4f21ee99e1039933b20c4fbdf8b500eabf5
     user: "1000:0"
     environment:
       KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
@@ -143,7 +144,7 @@ services:
     depends_on: { kibana: { condition: service_healthy } }
 
   fluent-bit:
-    image: cr.fluentbit.io/fluent/fluent-bit:5.2.1
+    image: fluent/fluent-bit:5.2.1@sha256:8db4e4fc1009fd6dabac7e6a3366ad006ca0c3a140ea938db79044d52964943d
     user: "65532:65532"
     environment: { TELEMETRY_SECRET: "${TELEMETRY_SECRET}" }
     volumes:
@@ -175,7 +176,7 @@ services:
     logging: *collected-logs
 
   prometheus:
-    image: prom/prometheus:v3.13.6
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     user: "65534:65534"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
