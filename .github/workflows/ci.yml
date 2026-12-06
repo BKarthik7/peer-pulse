@@ -16,7 +16,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       LIVEKIT_SERVER_BIN: ${{ github.workspace }}/.local/livekit/livekit-server
     steps:
@@ -26,7 +26,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: sudo apt-get update && sudo apt-get install -y redis-server
+      - run: sudo apt-get update && sudo apt-get install -y redis-server libnss3-tools
       - name: Install checksum-verified self-hosted media test server
         run: |
           mkdir -p .local/livekit
@@ -36,9 +36,14 @@ jobs:
           sha256sum --check --ignore-missing checksums.txt
           tar -xzf livekit_1.13.11_linux_amd64.tar.gz
       - run: npx playwright install --with-deps chrome
+      - name: Install checksum-verified local cluster tools
+        run: npm run cluster:tools
+      - run: npm run cluster:lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: git diff --check
       - name: Build and verify the complete self-hosted stack
         run: npm run stack:verify
+      - name: Install and verify the Helm deployment in an isolated Kubernetes cluster
+        run: npm run cluster:verify

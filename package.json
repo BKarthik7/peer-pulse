@@ -28,7 +28,12 @@
     "stack:up": "node scripts/stack.mjs up -d --build --wait --wait-timeout 300",
     "stack:down": "node scripts/stack.mjs down",
     "stack:logs": "node scripts/stack.mjs logs --follow --tail 100",
-    "stack:verify": "node scripts/verify-stack.mjs"
+    "stack:verify": "node scripts/verify-stack.mjs",
+    "cluster:tools": "node scripts/install-cluster-tools.mjs",
+    "cluster:configure": "node scripts/stack-config.mjs && node scripts/kubernetes-config.mjs",
+    "cluster:lint": ".local/bin/helm lint deploy/helm/peer-pulse",
+    "cluster:up": "node scripts/cluster.mjs",
+    "cluster:verify": "node scripts/verify-cluster.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
