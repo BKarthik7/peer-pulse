@@ -421,6 +421,17 @@ it('does not resurrect a participant when a departure webhook overtakes the inve
   } finally { snapshot.mockRestore(); await page.close(); }
 });
 
+it('evicts a live SFU participant whose binding is missing after database recovery', async () => {
+  const access = await grant();
+  const page = await openMedia(access);
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  try {
+    await owner.query('DELETE FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId]);
+    await app.get(MediaService).reconcileTenant(tenantId);
+    await vi.waitFor(async () => expect(await page.evaluate(() => (window as any).mediaRoom.state)).toBe('disconnected'), { timeout: 10_000 });
+  } finally { dropped.mockRestore(); await page.close(); }
+});
+
 it('establishes a real browser media transport using only the self-hosted TURN relay', async () => {
   const access = await grant();
   const page = await browser.newPage();
