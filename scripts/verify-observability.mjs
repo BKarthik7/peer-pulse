@@ -32,11 +32,12 @@ try {
   await run('docker', [...args, 'run', '--rm', '--no-deps', 'observability-files']);
   await run('docker', [...args, 'run', '--rm', '--no-deps', 'logstash', '--path.data', '/tmp/config-check', '--config.test_and_exit']);
   await run('docker', [...args, 'up', '-d', '--wait', '--wait-timeout', '420']);
+  await run('docker', [...args, 'wait', 'observability-dashboards']);
   const { publicUrl } = JSON.parse(await readFile('.local/stack/state.json', 'utf8'));
   const traceId = randomBytes(16).toString('hex');
   const canary = `private-canary-${randomBytes(12).toString('hex')}`;
   const response = await fetch(`${publicUrl}/api/ready?access_token=${canary}`, { headers: { traceparent: `00-${traceId}-${randomBytes(8).toString('hex')}-01` } });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, 'The application readiness route must be available');
   assert.equal(response.headers.get('x-trace-id'), traceId);
   for (const stream of ['logs', 'traces']) {
     await eventually(async () => {
@@ -56,11 +57,11 @@ try {
   assert.equal((await writer.send(operator.elasticsearch, '/_security/user')).status, 403);
   assert.equal((await writer.send(operator.elasticsearch, '/pulse-logs-*/_search')).status, 403);
   const observer = new ObservabilityBootstrap({ elasticPassword: state.observerPassword }, ca, operator.elasticsearch, operator.kibana, 'pulse_observer');
-  assert.equal((await observer.send(operator.elasticsearch, '/pulse-logs-*/_search')).status, 200);
+  assert.equal((await observer.send(operator.elasticsearch, '/pulse-logs-*/_search')).status, 200, 'The provisioned observer must be able to read telemetry');
   assert.equal((await observer.send(operator.elasticsearch, '/_security/user')).status, 403);
   assert.equal((await observer.send(operator.elasticsearch, '/pulse-forbidden-index', 'PUT', {})).status, 403);
   const dashboard = await observer.send(operator.kibana, '/api/saved_objects/dashboard/peer-pulse-operations');
-  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.status, 200, 'The read-only observer must be able to open the provisioned dashboard');
   assert.equal(dashboard.data.attributes.title, 'PeerPulse operations');
   await eventually(async () => {
     const result = await fetch('http://localhost:9090/api/v1/query?query=up%7Bjob%3D%22peer-pulse-api%22%7D');
