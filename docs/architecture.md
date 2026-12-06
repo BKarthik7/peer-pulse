@@ -77,7 +77,13 @@ Media code loads only when needed. Entering a lobby subscribes without capture. 
 
 ## Operations
 
-Provide Docker images, a local Kubernetes configuration, and Helm charts. NGINX Gateway Fabric routes HTTPS and WebSockets. Media uses explicitly published UDP/TCP and TURN ports. Persistence, readiness probes, resource requests, graceful shutdown, and backup/restore are part of deployment.
+The development Compose stack builds non-root API and web images plus an optimized Keycloak image. Generated secrets are private to the local workspace; the API receives only runtime database credentials, while short-lived migration/bootstrap jobs receive the owner connection. PostgreSQL initializes separate application and identity-provider logins and databases. The application login is NOINHERIT and receives permission to assume only `peerpulse_app`. Bootstrap serializes institution initialization, records its initial administrator, and refuses privilege-restoring replays. Demo membership seeding records a one-time marker and preserves subsequent changes.
+
+Liveness checks process availability; readiness requires a successful application-role PostgreSQL query. Redis or media outages do not remove the REST API's ability to accept database-backed work. Database connection, statement and idle-transaction waits are bounded. Expected dependency failures preserve a root cause for sanitized logging and return a correlated public error. Internal OIDC transport mapping is explicit, origin-restricted and immutable; it rewrites neither provider metadata nor signed issuer validation. Session-link destinations are stored with one-time OIDC flows and restricted to the same institution's routes.
+
+Local media discovery uses self-hosted STUN/TURN explicitly. An empty LiveKit STUN configuration can otherwise supply public fallback servers. Browser acceptance inspects actual ICE configurations and blocks page requests to external origins. The packaged acceptance check exercises real Keycloak login across two realms, signed callback/session creation, separate-browser screen playback, evaluation, staff CSV and cross-institution denial.
+
+Provide a local Kubernetes configuration and Helm charts. NGINX Gateway Fabric routes HTTPS and WebSockets. Media uses explicitly published UDP/TCP and TURN ports. Persistence, readiness probes, resource requests, graceful shutdown, and backup/restore are part of deployment.
 
 The logging package provides structured JSON, OpenTelemetry-compatible trace IDs, operation IDs, connection IDs, error references, and sanitized error fingerprints. Redact credentials and sensitive payloads. Fluent Bit ships logs through Logstash to Elasticsearch and Kibana using free Basic features. Application availability survives logging failures.
 
@@ -94,3 +100,6 @@ During goals 3 through 5, author dates were deliberately assigned a historical t
 ## Acceptance
 
 Verify cross-tenant reads and writes, role denials, OIDC validation, revoked sessions, separate-browser screen playback, stage races, reconnects, evaluation accuracy, dependency interruption, installation from an empty cluster, database restore, and capacity measurements. Every goal must exercise its normal entry point.
+
+
+Deployment references: [Keycloak containers](https://www.keycloak.org/server/containers), [canonical and internal hostnames](https://www.keycloak.org/server/hostname), [PostgreSQL image storage](https://hub.docker.com/_/postgres), and [LiveKit self-hosted deployment](https://docs.livekit.io/transport/self-hosting/deployment/).

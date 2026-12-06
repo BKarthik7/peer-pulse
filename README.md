@@ -73,3 +73,35 @@ Create a presentation session from the project, queue its teams and timings, ope
 When evaluation opens, eligible peers receive the frozen rubric and submit once. Saved receipts remain visible after the deadline. Staff view real scores and private responses, page through them, and download CSV. The browser refreshes session state after live reconnects. Host commands retry one non-phase revision conflict; a changed meeting phase requires review.
 
 Browser workflow tests exercise the normal screens against real PostgreSQL, Redis and LiveKit. They verify separate-browser screen playback, explicit camera capture, capture cleanup, role controls, imports, evaluation and CSV download. Camera tests use a synthetic Chrome device; screen tests capture a real tab. Test sign-in cookies are issued through the existing login service; full Keycloak sign-in is part of self-hosted installation acceptance.
+
+## Self-hosted development stack
+
+Install Docker Engine with Docker Compose, then run:
+
+```sh
+npm ci
+npm run stack:up
+```
+
+Open `http://localhost:5173` and choose `northlab` or `southlab`. Initial account passwords and the Keycloak operator login are in the private `.local/stack/accounts.txt` file. Each institution has its own imported Keycloak realm. Generated roster files in the same directory provide the exact subjects for the demo peers. Classes and projects start empty so you can create them through the normal screens.
+
+The generator preserves existing credentials and an existing root `.env`. It creates a runtime-only `application.env`, a separate `operator.env` for privileged migrations/bootstrap, and private Compose configuration. The API login cannot assume migration-owner or provisioning roles. One-time demo seeding never restores roles or access changed afterward. `npm run stack:down` stops services while preserving database and Redis volumes; `npm run stack:logs` follows their logs.
+
+Compose binds published ports to loopback. PostgreSQL 18 stores its volume at `/var/lib/postgresql`; Redis uses password authentication, append-only persistence and a no-eviction limit. The API and web images run without root, use read-only filesystems, and expose separate readiness/liveness checks. Keycloak is built with health/metrics support. LiveKit advertises local media ports and uses its own STUN/TURN service, with no public discovery fallback. Container image versions are pinned. HTTPS Kubernetes routing and cached-token signaling enforcement are delivered separately in issue #28.
+
+For source development with containerized infrastructure:
+
+```sh
+npm run stack:configure
+docker compose --env-file .local/stack/compose.env -f compose.yaml -f deploy/compose.host-dev.yaml up -d --build postgres redis keycloak livekit
+docker compose --env-file .local/stack/compose.env up --build migrate seed
+npm run dev:api
+# In another terminal:
+npm run dev:web
+```
+
+The host-development override directs signed media callbacks to the host API. Use the generated `application.env` to update an existing `.env` if its settings differ. API source edits recompile and restart only after a successful TypeScript build. Rebuild shared package sources with `npm run build:packages` after editing them.
+
+Initialize a real institution with an owner connection using `npm run bootstrap:tenant -- --input <private-json-file>`. Input fields are `slug`, `name`, `issuer`, `clientId`, `adminSubject`, `adminDisplayName`, and optionally `id`. Configure `OIDC_ALLOWED_ORIGINS` on the API. If a container or pod needs a private OIDC address, `OIDC_INTERNAL_ORIGINS` maps the trusted public origin to its internal HTTP origin; canonical metadata and token issuer checks remain intact. Bootstrap retries cannot overwrite institution settings or restore revoked initial access.
+
+`npm run stack:verify` starts a uniquely named temporary Compose project, runs real Keycloak browser sign-in and presentation/evaluation/export workflows, verifies tenant isolation and self-hosted ICE settings, then removes only that temporary project's volumes. It requires the published local ports to be free. Required CI runs this check in addition to the native integration suite; Docker is not available in the current local agent environment.
