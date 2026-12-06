@@ -6,6 +6,7 @@ export const mediaConnections = pulse.table('media_connections', {
   tenantId: uuid('tenant_id').notNull(), id: uuid('id').notNull(), sessionId: uuid('session_id').notNull(), loginSessionId: uuid('login_session_id').notNull(), userId: uuid('user_id').notNull(),
   authorizationVersion: integer('authorization_version').notNull(), issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(), participantSid: text('participant_sid'), roomSid: text('room_sid'), connected: boolean('connected').notNull().default(false),
   lastEventAt: timestamp('last_event_at', { withTimezone: true }), revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  screenRequested: boolean('screen_requested').notNull().default(false),
 }, table => [
   primaryKey({ columns: [table.tenantId, table.id] }),
   foreignKey({ columns: [table.tenantId, table.sessionId], foreignColumns: [meetingSessions.tenantId, meetingSessions.id] }).onDelete('cascade'),
