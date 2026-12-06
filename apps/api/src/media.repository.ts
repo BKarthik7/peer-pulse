@@ -65,9 +65,27 @@ export class MediaRepository {
     });
   }
 
-  async review(tenantId: string): Promise<void> {
+  reviewRemoteParticipant(tenantId: string, sessionId: string, identity: string): Promise<string | undefined> {
+    return this.database.tenant(tenantId, async db => {
+      if (!identity) return;
+      const id = uuidSchema.safeParse(/^pc_([a-f0-9-]{36})$/.exec(identity)?.[1]);
+      const connection = id.success ? (await db.select().from(mediaConnections).where(this.connectionWhere(tenantId, id.data)).for('update'))[0] : undefined;
+      if (!connection || connection.sessionId !== sessionId) {
+        await this.queueRemovalIn(db, tenantId, sessionId, identity);
+        return;
+      }
+      if (!await this.authorizeIn(db, connection)) {
+        await db.update(mediaConnections).set({ revokedAt: sql`coalesce(revoked_at,clock_timestamp())` }).where(this.connectionWhere(tenantId, connection.id));
+        await this.queueRemovalIn(db, tenantId, sessionId, identity);
+      }
+      return connection.id;
+    });
+  }
+
+  async review(tenantId: string, alreadyReviewed: ReadonlySet<string> = new Set()): Promise<void> {
     const candidates = await this.database.tenant(tenantId, db => db.select().from(mediaConnections).where(and(eq(mediaConnections.tenantId, tenantId), or(eq(mediaConnections.connected, true), gt(mediaConnections.issuedAt, sql`clock_timestamp()-interval '75 seconds'`)))));
     for (const candidate of candidates) {
+      if (alreadyReviewed.has(candidate.id)) continue;
       await this.database.tenant(tenantId, async db => {
         const connection = (await db.select().from(mediaConnections).where(this.connectionWhere(tenantId, candidate.id)).for('update'))[0];
         if (!connection || await this.authorizeIn(db, connection)) return;
