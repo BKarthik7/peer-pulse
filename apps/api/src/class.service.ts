@@ -27,6 +27,11 @@ export class ClassService {
     return this.repository.assign(principal, classId, teacherId);
   }
 
+  teachers(principal: Principal, classId: string) {
+    this.policy.require(principal, 'members.manage');
+    return this.repository.teachers(principal, classId);
+  }
+
   unassign(principal: Principal, classId: string, teacherId: string) {
     this.policy.require(principal, 'members.manage');
     return this.repository.unassign(principal, classId, teacherId);
