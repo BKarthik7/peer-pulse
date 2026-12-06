@@ -9,6 +9,9 @@ http {
   client_max_body_size 1k;
   client_body_temp_path /tmp/client_temp;
   proxy_temp_path /tmp/proxy_temp;
+  fastcgi_temp_path /tmp/fastcgi_temp;
+  uwsgi_temp_path /tmp/uwsgi_temp;
+  scgi_temp_path /tmp/scgi_temp;
   map $http_upgrade $connection_upgrade { default upgrade; '' close; }
   log_format pulse escape=json '{"@timestamp":"$time_iso8601","service":"peer-pulse-media-proxy","event":"media.handshake","method":"$request_method","route":"$uri","statusCode":$status,"durationSeconds":$request_time,"traceId":"$auth_trace","operationId":"$auth_operation"}';
   access_log /dev/stdout pulse;
