@@ -73,6 +73,15 @@ async function pageFor(browser) {
           configuration = configure(configuration);
           observe(configuration);
           super(configuration);
+          this.peerPulseCandidates = [];
+          this.addEventListener('icecandidate', ({ candidate }) => {
+            if (candidate)
+              this.peerPulseCandidates.push({
+                type: candidate.type,
+                port: candidate.port,
+                protocol: candidate.protocol,
+              });
+          });
           window.mediaConnections.push(this);
         }
         setConfiguration(configuration) {
@@ -198,13 +207,31 @@ try {
             for (const transport of stats.values()) {
               if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
               const pair = stats.get(transport.selectedCandidatePairId);
-              types.push(stats.get(pair.localCandidateId).candidateType);
+              const local = stats.get(pair.localCandidateId);
+              const gathered = connection.peerPulseCandidates;
+              // RFC 8445 7.2.5.3.1: a mapped peer-reflexive candidate keeps its
+              // original base. Embedded TURN can expose another local IP for
+              // the same allocation port; that still uses the relay transport.
+              types.push({
+                selected: local.candidateType,
+                onlyRelaysGathered:
+                  gathered.length > 0 && gathered.every((candidate) => candidate.type === 'relay'),
+                relayBase:
+                  local.candidateType === 'relay' ||
+                  (local.candidateType === 'prflx' &&
+                    gathered.some(
+                      (candidate) =>
+                        candidate.type === 'relay' &&
+                        candidate.port === local.port &&
+                        candidate.protocol === local.protocol,
+                    )),
+              });
             }
           }
           return types;
         });
         assert(
-          types.length > 0 && types.every((type) => type === 'relay'),
+          types.length > 0 && types.every((type) => type.onlyRelaysGathered && type.relayBase),
           `Screen playback must use the self-hosted TURN relay; selected transport types: ${JSON.stringify(types)}`,
         );
       }).toPass({ timeout: 10_000, intervals: [100, 250, 500] });
