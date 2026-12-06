@@ -22,7 +22,7 @@ export class EvaluationRepository {
     return this.database.tenant(principal.tenantId, async db => {
       await this.contextIn(db, principal, sessionId, roundId, false);
       const [existing] = await db.select().from(evaluationSubmissions).where(this.ownWhere(principal, roundId));
-      return existing ? this.receipt(existing) : null;
+      return { submission: existing ? this.receipt(existing) : null };
     });
   }
 
