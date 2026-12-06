@@ -65,7 +65,23 @@ export class MediaRepository {
     });
   }
 
-  reviewRemoteParticipant(tenantId: string, sessionId: string, identity: string): Promise<string | undefined> {
+  presenceSnapshot(tenantId: string, sessionId?: string) {
+    return this.database.tenant(tenantId, db => db.select().from(mediaConnections).where(and(eq(mediaConnections.tenantId, tenantId), sessionId ? eq(mediaConnections.sessionId, sessionId) : eq(mediaConnections.connected, true))));
+  }
+
+  /** Compare the state captured before SFU I/O so a webhook always wins a race. */
+  private samePresence(current: MediaConnectionRecord, before: MediaConnectionRecord) {
+    return current.connected === before.connected && current.participantSid === before.participantSid && current.roomSid === before.roomSid && current.lastEventAt?.getTime() === before.lastEventAt?.getTime() && current.issuedAt.getTime() === before.issuedAt.getTime();
+  }
+
+  clearAbsentPresence(before: MediaConnectionRecord) {
+    return this.database.tenant(before.tenantId, async db => {
+      const current = (await db.select().from(mediaConnections).where(this.connectionWhere(before.tenantId, before.id)).for('update'))[0];
+      if (current && this.samePresence(current, before)) await db.update(mediaConnections).set({ connected: false }).where(this.connectionWhere(before.tenantId, before.id));
+    });
+  }
+
+  reviewRemoteParticipant(tenantId: string, sessionId: string, identity: string, presence?: { before: MediaConnectionRecord; roomSid: string; participantSid: string; joinedAt: Date }): Promise<string | undefined> {
     return this.database.tenant(tenantId, async db => {
       if (!identity) return;
       const id = uuidSchema.safeParse(/^pc_([a-f0-9-]{36})$/.exec(identity)?.[1]);
@@ -77,6 +93,9 @@ export class MediaRepository {
       if (!await this.authorizeIn(db, connection)) {
         await db.update(mediaConnections).set({ revokedAt: sql`coalesce(revoked_at,clock_timestamp())` }).where(this.connectionWhere(tenantId, connection.id));
         await this.queueRemovalIn(db, tenantId, sessionId, identity);
+      } else if (presence && this.samePresence(connection, presence.before)) {
+        const lastEventAt = connection.lastEventAt && connection.lastEventAt > presence.joinedAt ? connection.lastEventAt : presence.joinedAt;
+        await db.update(mediaConnections).set({ connected: true, participantSid: presence.participantSid, roomSid: presence.roomSid, lastEventAt }).where(this.connectionWhere(tenantId, connection.id));
       }
       return connection.id;
     });
