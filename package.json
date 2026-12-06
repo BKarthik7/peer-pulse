@@ -9,6 +9,9 @@
   "engines": {
     "node": ">=22.12.0"
   },
+  "overrides": {
+    "engine.io-client": { "ws": "^8.23.1" }
+  },
   "scripts": {
     "db:migrate": "npm run build:packages && npm run build -w @peer-pulse/api && node apps/api/dist/migrate.js",
     "build:packages": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/logging",
@@ -25,6 +28,7 @@
     "@types/pg": "^8.23.1",
     "embedded-postgres": "^18.7.0-beta.19",
     "jose": "^6.3.0",
+    "socket.io-client": "^4.8.4",
     "typescript": "~5.9.3",
     "vitest": "^5.1.2"
   }
