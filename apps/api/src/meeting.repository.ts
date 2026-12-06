@@ -10,6 +10,7 @@ import { meetingSessions, presentationRounds, type MeetingRecord, type RoundReco
 import { MeetingState, type MeetingAction, type RoundAction } from './meeting-state.js';
 import { ApiError } from './errors.js';
 import { OutboxRepository } from './outbox.repository.js';
+import { RubricRepository } from './rubric.repository.js';
 
 export interface CreateMeeting { id: string; title: string }
 export interface QueueRound { id: string; teamId: string; presentationSeconds: number; evaluationSeconds: number; expectedRevision: number }
@@ -17,7 +18,7 @@ interface CurrentMeeting { session: MeetingRecord; rounds: RoundRecord[]; now: D
 
 @Injectable()
 export class MeetingRepository {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ProjectRepository) private readonly projects: ProjectRepository, @Inject(OutboxRepository) private readonly outbox: OutboxRepository) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ProjectRepository) private readonly projects: ProjectRepository, @Inject(OutboxRepository) private readonly outbox: OutboxRepository, @Inject(RubricRepository) private readonly rubrics: RubricRepository) {}
 
   list(principal: Principal, projectId: string) {
     return this.database.tenant(principal.tenantId, async db => {
@@ -97,13 +98,15 @@ export class MeetingRepository {
       let patch: Partial<RoundRecord>;
       if (action === 'start') {
         const project = await this.projects.getIn(db, principal, current.session.projectId, true);
+        const rubric = await this.rubrics.activeIn(db, principal.tenantId, project.id);
+        if (!rubric) throw new ApiError('RUBRIC_REQUIRED', 409, 'Publish a project rubric before starting this round.');
         const enrolled = await db.select({ userId: memberships.userId }).from(memberships).innerJoin(classEnrollments, and(eq(classEnrollments.tenantId, memberships.tenantId), eq(classEnrollments.userId, memberships.userId), eq(classEnrollments.classId, project.classId))).where(and(eq(memberships.tenantId, principal.tenantId), eq(memberships.active, true), eq(memberships.role, 'peer'))).orderBy(asc(memberships.userId)).for('share');
         const members = await db.select({ userId: teamMembers.userId }).from(teamMembers).where(and(eq(teamMembers.tenantId, principal.tenantId), eq(teamMembers.projectId, project.id), eq(teamMembers.teamId, round.teamId)));
         const memberIds = new Set(members.map(member => member.userId));
         const presenterIds = enrolled.map(member => member.userId).filter(id => memberIds.has(id));
         if (!presenterIds.length) throw new ApiError('PRESENTERS_REQUIRED', 409, 'The presenting team needs at least one active enrolled peer.');
         current.now = await this.databaseTime(db);
-        patch = { status: 'presenting', startedAt: current.now, presentationDeadline: new Date(current.now.getTime() + round.presentationSeconds * 1000), presenterIds, eligiblePeerIds: enrolled.map(member => member.userId).filter(id => !memberIds.has(id)) };
+        patch = { status: 'presenting', rubricVersionId: rubric.id, startedAt: current.now, presentationDeadline: new Date(current.now.getTime() + round.presentationSeconds * 1000), presenterIds, eligiblePeerIds: enrolled.map(member => member.userId).filter(id => !memberIds.has(id)) };
       } else if (action === 'open_evaluation') {
         patch = { status: 'evaluating', evaluationStartedAt: current.now, evaluationDeadline: new Date(current.now.getTime() + round.evaluationSeconds * 1000) };
       } else {
