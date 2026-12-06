@@ -2,6 +2,12 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, expect, inject, it, vi } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import { createApplication } from './application.js';
+import { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MigrationRunner } from './migrate.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -55,6 +61,41 @@ it('propagates trace IDs and returns a safe correlated error envelope', async ()
   expect(body.error).toMatchObject({ code: 'NOT_FOUND', traceId });
   expect(body.error.errorId).toMatch(/^[a-f0-9-]{36}$/);
   expect(JSON.stringify(body)).not.toContain('never-log-this');
+});
+
+it('keeps an upgraded API unready until its required migration commits, without losing liveness', async () => {
+  const owner = new Pool({ connectionString: inject('databaseUrl') });
+  const name = `readiness_${randomUUID().replaceAll('-', '')}`;
+  const directory = await mkdtemp(join(tmpdir(), 'peer-pulse-prior-schema-'));
+  let upgraded: INestApplication | undefined;
+  let database: Pool | undefined;
+  let created = false;
+  try {
+    await owner.query(`CREATE DATABASE "${name}"`);
+    created = true;
+    const url = new URL(inject('databaseUrl'));
+    url.pathname = `/${name}`;
+    database = new Pool({ connectionString: url.href });
+    const migrations = new URL('../db/migrations/', import.meta.url);
+    const files = (await readdir(migrations)).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort();
+    for (const file of files.slice(0, -1)) await copyFile(new URL(file, migrations), join(directory, file));
+    await new MigrationRunner(database, directory).run();
+    vi.stubEnv('DATABASE_URL', url.href);
+    upgraded = await createApplication(true);
+    await upgraded.listen(0, '127.0.0.1');
+    const origin = await upgraded.getUrl();
+    expect((await fetch(`${origin}/api/health`)).status).toBe(200);
+    expect((await fetch(`${origin}/api/ready`)).status).toBe(503);
+    await new MigrationRunner(database).run();
+    expect((await fetch(`${origin}/api/ready`)).status).toBe(200);
+  } finally {
+    await upgraded?.close();
+    await database?.end();
+    if (created) await owner.query(`DROP DATABASE "${name}"`);
+    await owner.end();
+    await rm(directory, { recursive: true, force: true });
+    vi.stubEnv('DATABASE_URL', inject('databaseUrl'));
+  }
 });
 
 it('generates different operation identifiers for concurrent requests', async () => {
