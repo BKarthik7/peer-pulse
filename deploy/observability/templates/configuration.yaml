@@ -1,0 +1,28 @@
+{{- $publicUrl := required "kibana.publicUrl is required" .Values.kibana.publicUrl -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9][A-Za-z0-9.:-]*$" $publicUrl) -}}
+{{- fail "kibana.publicUrl must be an HTTPS origin without a path or credentials" -}}
+{{- end -}}
+{{- $tail := printf "[INPUT]\n    Name tail\n    Tag pulse.application\n    Path /var/log/containers/*_%s_api-*.log,/var/log/containers/*_%s_web-*.log,/var/log/containers/*_%s_media-proxy-*.log,/var/log/containers/*_%s_nginx-*.log\n    multiline.parser docker, cri\n    DB /var/fluent-bit/storage/tail.db\n    Read_from_Head true\n    Buffer_Max_Size 256K\n    Skip_Long_Lines On\n    Mem_Buf_Limit 8M\n    storage.type filesystem\n\n[OUTPUT]" .Values.application.namespace .Values.application.namespace .Values.application.namespace .Values.application.namespace -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulse-observability-configuration
+data:
+  elasticsearch.yml: |
+    {{- .Files.Get "elasticsearch.yml" | nindent 4 }}
+  logstash.yml: |
+    {{- .Files.Get "logstash.yml" | nindent 4 }}
+  logstash.conf: |
+    {{- .Files.Get "logstash.conf" | nindent 4 }}
+  normalize.rb: |
+    {{- .Files.Get "normalize.rb" | nindent 4 }}
+  kibana.yml: |
+    {{- .Files.Get "kibana.yml" | replace "https://localhost:5601" $publicUrl | nindent 4 }}
+  fluent-bit.conf: |
+    {{- regexReplaceAll "(?s)\\[INPUT\\].*?\\[OUTPUT\\]" (.Files.Get "fluent-bit.conf") $tail | nindent 4 }}
+  prometheus.yml: |
+    {{- .Files.Get "prometheus.yml" | replace "api:3001" (printf "%s.%s.svc:3001" .Values.application.service .Values.application.namespace) | nindent 4 }}
+  bootstrap.mjs: |
+    {{- .Files.Get "bootstrap.mjs" | nindent 4 }}
+  dashboard.mjs: |
+    {{- .Files.Get "dashboard.mjs" | nindent 4 }}

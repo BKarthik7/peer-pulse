@@ -1,0 +1,125 @@
+{{- $root := . -}}
+{{- range $component := list "elasticsearch" "logstash" "kibana" "prometheus" }}
+{{- $port := index (dict "elasticsearch" 9200 "logstash" 8080 "kibana" 5601 "prometheus" 9090) $component -}}
+{{- $uid := ternary 65534 1000 (eq $component "prometheus") -}}
+{{- $memory := index (dict "elasticsearch" "1536Mi" "logstash" "768Mi" "kibana" "1Gi" "prometheus" "384Mi") $component }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $component }}
+spec:
+  selector: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $component }} }
+  ports:
+    - { name: http, port: {{ $port }}, targetPort: http }
+    {{- if eq $component "logstash" }}
+    - { name: otlp, port: 8081, targetPort: 8081 }
+    - { name: management, port: 9600, targetPort: 9600 }
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $component }}
+spec:
+  serviceName: {{ $component }}
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $component }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $component }} }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: {{ $uid }}, runAsGroup: {{ $uid }}, fsGroup: {{ $uid }}, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: {{ $component }}
+          image: {{ index $root.Values.images $component | quote }}
+          imagePullPolicy: {{ $root.Values.imagePullPolicy }}
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          ports:
+            - { name: http, containerPort: {{ $port }} }
+          {{- if eq $component "prometheus" }}
+          args: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=15d, --storage.tsdb.retention.size=1GB]
+          {{- else }}
+          envFrom: [{ secretRef: { name: {{ index $root.Values.secrets $component }} } }]
+          env:
+            {{- if eq $component "elasticsearch" }}
+            - { name: ES_JAVA_OPTS, value: "-Xms512m -Xmx512m" }
+            {{- else if eq $component "logstash" }}
+            - { name: LS_JAVA_OPTS, value: "-Xms256m -Xmx256m -XX:MaxDirectMemorySize=128m" }
+            {{- else }}
+            - { name: NODE_OPTIONS, value: "--max-old-space-size=512" }
+            {{- end }}
+          {{- end }}
+          startupProbe:
+            {{- if eq $component "elasticsearch" }}
+            exec:
+              command: [sh, -ec, 'curl -sf --cacert config/tls/ca.crt -u "elastic:$ELASTIC_PASSWORD" https://localhost:9200/_cluster/health >/dev/null']
+            {{- else }}
+            httpGet:
+              path: {{ ternary "/api/status" (ternary "/_node/stats/pipelines" "/-/ready" (eq $component "logstash")) (eq $component "kibana") }}
+              port: {{ ternary 9600 $port (eq $component "logstash") }}
+              scheme: {{ ternary "HTTPS" "HTTP" (eq $component "kibana") }}
+            {{- end }}
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "2", memory: {{ $memory }} }
+          volumeMounts:
+            - name: data
+              mountPath: {{ index (dict "elasticsearch" "/usr/share/elasticsearch/data" "logstash" "/usr/share/logstash/data" "kibana" "/usr/share/kibana/data" "prometheus" "/prometheus") $component }}
+            - { name: temporary, mountPath: /tmp }
+            - name: configuration
+              mountPath: {{ index (dict "elasticsearch" "/usr/share/elasticsearch/config/elasticsearch.yml" "logstash" "/usr/share/logstash/config/logstash.yml" "kibana" "/usr/share/kibana/config/kibana.yml" "prometheus" "/etc/prometheus/prometheus.yml") $component }}
+              subPath: {{ $component }}.yml
+              readOnly: true
+            {{- if eq $component "logstash" }}
+            - { name: configuration, mountPath: /usr/share/logstash/pipeline/logstash.conf, subPath: logstash.conf, readOnly: true }
+            - { name: configuration, mountPath: /usr/share/logstash/filters/normalize.rb, subPath: normalize.rb, readOnly: true }
+            {{- end }}
+            {{- if eq $component "prometheus" }}
+            - { name: telemetry, mountPath: /run/metrics, readOnly: true }
+            {{- else }}
+            - name: tls
+              mountPath: {{ ternary "/usr/share/elasticsearch/config/tls" "/run/tls" (eq $component "elasticsearch") }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - { name: temporary, emptyDir: { sizeLimit: 256Mi } }
+        - { name: configuration, configMap: { name: pulse-observability-configuration } }
+        {{- if eq $component "prometheus" }}
+        - name: telemetry
+          secret:
+            secretName: {{ $root.Values.secrets.telemetry }}
+            defaultMode: 0440
+            items: [{ key: TELEMETRY_SECRET, path: token }]
+        {{- else }}
+        - name: tls
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret: { name: {{ index $root.Values.secrets (printf "%sTls" $component) }} }
+              - secret: { name: {{ $root.Values.secrets.ca }}, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if $root.Values.storage.className }}
+        storageClassName: {{ $root.Values.storage.className | quote }}
+        {{- end }}
+        resources:
+          requests: { storage: {{ index $root.Values.storage $component }} }
+{{- end }}
