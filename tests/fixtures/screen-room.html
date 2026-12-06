@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>PeerPulse capture source</title></head>
+  <body style="margin:0;min-height:100vh;background:rgb(220,30,40)">
+    <button id="share">Share this tab</button>
+    <button id="stop">Stop sharing</button>
+    <button id="play">Play shared screen</button>
+    <output id="status">Joining</output>
+    <video id="screen" style="position:fixed;right:0;bottom:0;width:400px;height:225px"></video>
+    <script type="module" src="./screen-room.ts"></script>
+  </body>
+</html>
