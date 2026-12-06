@@ -67,6 +67,14 @@ Staff results require the `results.read` permission and current access to the se
 
 Reports and CSV exports run in read-only repeatable-read transactions so concurrent submissions cannot mix snapshots. Export reads pages of one hundred responses, observes HTTP backpressure and reader disconnects, and limits queries to ten seconds, idle transactions to fifteen seconds, and export processing to thirty seconds. CSV cells use RFC 4180 quoting and neutralize formula prefixes after leading whitespace, including labels, names and comments. This encoding changes exported cells only. Staff downloads use private no-store responses and fixed UUID-derived filenames. Exports contain private academic feedback and are never made available through peer endpoints.
 
+## Application interface
+
+Institution selection uses safe public metadata and institution-specific HttpOnly login cookies. Browser credentials and CSRF values remain in memory; only the noncredential per-tab media connection UUID survives refresh. Signed-in views refresh authorization every fifteen seconds, while live connections enforce server-side revalidation independently. A role change remounts the scoped workspace and closes device lifecycles. Infrastructure clients remain dependency-injected singletons on each API process; browser view services are scoped to their institution and lifetime.
+
+React screens connect class, roster, project, team, rubric, session, evaluation and staff-result workflows to their authorized APIs. Field labels explicitly identify their controls. Loading, empty, denied and referenced error states remain distinct. Session timers use the authoritative server timestamp and persisted deadlines. Live updates compare revisions. A host command may refresh and retry once after a non-phase conflict; changes to the meeting or targeted round phase are shown for review. Evaluation receipts survive deadline closure and prevent accidental resubmission.
+
+Media code loads only when needed. Entering a lobby subscribes without capture. Screen, camera and microphone capture start only through their explicit controls. Device tracks stop locally before network cleanup, and lease failure or host withdrawal stops publishing. Existing tracks can survive a short transport recovery without requesting fresh device access. Separate browser tests verify screen and camera playback through native LiveKit, plus normal roster, role, evaluation and export flows.
+
 ## Operations
 
 Provide Docker images, a local Kubernetes configuration, and Helm charts. NGINX Gateway Fabric routes HTTPS and WebSockets. Media uses explicitly published UDP/TCP and TURN ports. Persistence, readiness probes, resource requests, graceful shutdown, and backup/restore are part of deployment.

@@ -61,3 +61,15 @@ A response is immutable and unique per peer and round. Matching retries return t
 Assigned teachers and institution staff read results at `GET /api/tenants/<tenant-id>/sessions/<session-id>/rounds/<round-id>/results`. Responses include frozen rubric metadata, eligible/submitted/pending counts, per-criterion averages, a mean normalized score, and paginated private responses. Use `limit` (1–100, default 50) and the returned `nextCursor` as `after`. Complete aggregates remain independent of the selected page. Peers cannot read staff results or downloads.
 
 Download `GET .../results.csv` for the same round. Exports use the frozen criterion labels, quote multiline fields, neutralize spreadsheet formulas, and retain the original answers in PostgreSQL. Each report or export uses one read-only repeatable-read snapshot. CSV pages respect HTTP backpressure, stop on reader failure, and have bounded query and export times. Rating scores normalize each answered rating to 0–100 and combine its configured weight; the overall score is the mean response score. An unanswered round has no score.
+
+## Application screens
+
+Open `http://localhost:5173` and enter the institution address configured by your operator. Institution sign-in opens its workspace with the current role. Roles and access stay separate between institutions. Signing out or losing access ends the current view; device capture stops when its session view closes.
+
+Staff create a class, preview and import its roster, create a project and teams, then publish a rating/text rubric. Institution administrators and lab instructors manage people, roles and teacher assignments under People & access. Assigned teachers work within their classes. Peers see enrolled classes and can create, join or leave their own team.
+
+Create a presentation session from the project, queue its teams and timings, open the lobby, start the session and start a presentation. Share the session link with the class. The stage connects for viewing without capturing devices. Choose Share screen or Join stage with devices to start capture explicitly. Screen permission handoff never starts capture for someone else. Hosts can withdraw screen permission or remove a publishing connection. Stop sharing and leaving the view stop local capture independently of network cleanup.
+
+When evaluation opens, eligible peers receive the frozen rubric and submit once. Saved receipts remain visible after the deadline. Staff view real scores and private responses, page through them, and download CSV. The browser refreshes session state after live reconnects. Host commands retry one non-phase revision conflict; a changed meeting phase requires review.
+
+Browser workflow tests exercise the normal screens against real PostgreSQL, Redis and LiveKit. They verify separate-browser screen playback, explicit camera capture, capture cleanup, role controls, imports, evaluation and CSV download. Camera tests use a synthetic Chrome device; screen tests capture a real tab. Test sign-in cookies are issued through the existing login service; full Keycloak sign-in is part of self-hosted installation acceptance.
