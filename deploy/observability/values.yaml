@@ -2,7 +2,7 @@
 # use authenticated kubectl port-forward for local operator access.
 images:
   elasticsearch: docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91
-  logstash: docker.elastic.co/logstash/logstash:9.5.7@sha256:f5a6622629188d48b9e45ddc659384b35e097931ca2ea09df4394508ba900c21
+  logstash: peer-pulse-logstash:local
   kibana: docker.elastic.co/kibana/kibana:9.5.7@sha256:e34ecf8da9b5d858cbdff21a9049b4f21ee99e1039933b20c4fbdf8b500eabf5
   prometheus: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
   fluentBit: fluent/fluent-bit:5.2.1@sha256:8db4e4fc1009fd6dabac7e6a3366ad006ca0c3a140ea938db79044d52964943d
