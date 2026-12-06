@@ -72,6 +72,7 @@ export async function configureObservability(directory = resolve('.local/observa
     KIBANA_REPORTING_KEY: state.reportingKey,
   };
   await privateWrite(resolve(directory, 'compose.env'), Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
+  await privateWrite(resolve(directory, 'prometheus.token'), state.telemetrySecret);
   return state;
 }
 
