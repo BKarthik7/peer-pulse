@@ -34,8 +34,8 @@ export class MediaGatewayService {
     const expected = Buffer.from(this.config.mediaGatewaySecret);
     const supplied = Buffer.from(input.secret ?? '');
     if (!expected.length || supplied.length !== expected.length || !timingSafeEqual(expected, supplied)) throw denied();
-    const websocket = input.path === '/media/rtc' && input.upgrade?.toLowerCase() === 'websocket';
-    const validate = input.path === '/media/rtc/validate' && !input.upgrade;
+    const websocket = /^\/media\/rtc(\/v1)?$/.test(input.path ?? '') && input.upgrade?.toLowerCase() === 'websocket';
+    const validate = /^\/media\/rtc(\/v1)?\/validate$/.test(input.path ?? '') && !input.upgrade;
     if ((!websocket && !validate) || (websocket && input.origin !== this.config.publicUrl) || (input.origin !== undefined && input.origin !== this.config.publicUrl)) throw denied();
     if (!input.token || input.token.length > 16_384) throw denied();
     let claims;

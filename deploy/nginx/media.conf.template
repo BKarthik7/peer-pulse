@@ -36,7 +36,7 @@ http {
       proxy_no_cache 1;
       proxy_cache_bypass 1;
     }
-    location ~ ^/media/rtc(/validate)?$ {
+    location ~ ^/media/rtc(/v1)?(/validate)?$ {
       limit_except GET { deny all; }
       # Save parent request values before the authorization subrequest changes its URI.
       set $media_token $arg_access_token;

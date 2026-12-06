@@ -111,6 +111,7 @@ it('gates signaling with a private secret, strict origin and the exact login coo
   const credentials = await login();
   const access = await grant(credentials);
   expect((await handshake(access.token, credentials)).status).toBe(204);
+  expect((await handshake(access.token, credentials, { 'x-media-path': '/media/rtc/v1' })).status).toBe(204);
   expect((await handshake(access.token, credentials, { 'x-media-path': '/media/rtc/validate', 'x-media-upgrade': undefined, 'x-media-origin': undefined })).status).toBe(204);
   for (const override of [
     { 'x-media-gateway-secret': undefined }, { 'x-media-gateway-secret': 'wrong' },
@@ -317,11 +318,12 @@ it('establishes a real browser media transport using only the self-hosted TURN r
       const connections: RTCPeerConnection[] = [];
       const Original = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Original {
-        constructor(configuration?: RTCConfiguration) { super(configuration); connections.push(this); }
+        constructor(configuration?: RTCConfiguration) { super({ ...configuration, iceTransportPolicy: 'relay' }); connections.push(this); }
+        setConfiguration(configuration: RTCConfiguration) { return super.setConfiguration({ ...configuration, iceTransportPolicy: 'relay' }); }
       };
       const room = new (window as any).LivekitClient.Room();
       (window as any).mediaRoom = room;
-      await room.connect(value.serverUrl, value.token, { rtcConfig: { iceTransportPolicy: 'relay' }, maxRetries: 0 });
+      await room.connect(value.serverUrl, value.token, { maxRetries: 0 });
       const types: string[] = [];
       for (const connection of connections) {
         const stats = await connection.getStats();
