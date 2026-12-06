@@ -14,7 +14,9 @@ metadata:
     {{- include "pulse.labels" $root | nindent 4 }}
     app.kubernetes.io/component: {{ $label }}
 spec:
+  {{- if or (ne $component "api") (not $root.Values.api.autoscaling.enabled) }}
   replicas: {{ $settings.replicas }}
+  {{- end }}
   revisionHistoryLimit: 3
   strategy:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }

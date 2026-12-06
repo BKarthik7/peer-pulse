@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
 import { backupCluster } from './backup-cluster.mjs';
+import { checkMediaLogs } from './check-media-logs.mjs';
 
 const cluster = `peer-pulse-verify-${process.pid}`;
 const kind = resolve('.local/bin/kind');
@@ -121,6 +122,41 @@ try {
     env: { ...env, STACK_MEDIA_RELAY: '1', STACK_MEDIA_RELAY_TLS: '1' },
   });
   const backup = await backupCluster(deployment);
+  await checkMediaLogs(
+    settings.publicUrl,
+    async () => {
+      const application = await kubectl(
+        [
+          'logs',
+          '-n',
+          settings.namespace,
+          '-l',
+          `app.kubernetes.io/instance=${settings.release}`,
+          '--all-containers',
+          '--prefix',
+          '--tail=100',
+          '--max-log-requests=20',
+        ],
+        { capture: true },
+      );
+      const gateway = await kubectl(
+        [
+          'logs',
+          '-n',
+          settings.namespace,
+          '-l',
+          `peer-pulse.io/gateway=${settings.release}`,
+          '--all-containers',
+          '--prefix',
+          '--tail=100',
+          '--max-log-requests=5',
+        ],
+        { capture: true },
+      );
+      return application + gateway;
+    },
+    await readFile('.local/kubernetes/ca.crt'),
+  );
   const listing = await kubectl(
     [
       'exec',
