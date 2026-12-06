@@ -308,6 +308,36 @@ it('connects a real browser to self-hosted LiveKit, receives its signed join web
   } finally { await page.close(); }
 }, 30_000);
 
+it('establishes a real browser media transport using only the self-hosted TURN relay', async () => {
+  const access = await grant();
+  const page = await browser.newPage();
+  try {
+    await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+    const selected = await page.evaluate(async value => {
+      const connections: RTCPeerConnection[] = [];
+      const Original = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Original {
+        constructor(configuration?: RTCConfiguration) { super(configuration); connections.push(this); }
+      };
+      const room = new (window as any).LivekitClient.Room();
+      (window as any).mediaRoom = room;
+      await room.connect(value.serverUrl, value.token, { rtcConfig: { iceTransportPolicy: 'relay' }, maxRetries: 0 });
+      const types: string[] = [];
+      for (const connection of connections) {
+        const stats = await connection.getStats();
+        for (const transport of stats.values()) {
+          if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
+          const pair = stats.get(transport.selectedCandidatePairId);
+          types.push(stats.get(pair.localCandidateId).candidateType);
+        }
+      }
+      return types;
+    }, access);
+    expect(selected.length).toBeGreaterThan(0);
+    expect(selected.every(type => type === 'relay')).toBe(true);
+  } finally { await page.close(); }
+}, 25_000);
+
 it('returns a correlated dependency error when the self-hosted media server is down', async () => {
   await native.close();
   try {
