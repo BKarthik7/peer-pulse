@@ -1,4 +1,4 @@
-import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Injectable, Module, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { StructuredLogger, createLogContext, currentLogContext, withLogContext } from '@peer-pulse/logging';
@@ -7,6 +7,7 @@ import { requireTenantId } from './security.js';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
+import { TelemetryService } from './telemetry.service.js';
 
 export type TenantDatabase = NodePgDatabase;
 
@@ -18,6 +19,7 @@ export class DatabaseService implements OnApplicationShutdown {
   constructor(
     @Inject(AppConfiguration) config: AppConfiguration,
     @Inject(StructuredLogger) logger: StructuredLogger,
+    @Optional() @Inject(TelemetryService) private readonly telemetry?: TelemetryService,
   ) {
     const directory = new URL('../db/migrations/', import.meta.url);
     const name = readdirSync(directory).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort().at(-1);
@@ -55,6 +57,11 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   private async transaction<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>, readOnly = false): Promise<T> {
+    const execute = () => this.executeTransaction(tenantId, operation, readOnly);
+    return this.telemetry ? this.telemetry.database(execute) : execute();
+  }
+
+  private async executeTransaction<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>, readOnly: boolean): Promise<T> {
     const client = await this.pool.connect();
     let failed = false;
     try {

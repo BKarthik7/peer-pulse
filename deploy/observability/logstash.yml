@@ -1,0 +1,14 @@
+api.http.host: 0.0.0.0
+api.http.port: 9600
+pipeline.workers: 1
+pipeline.batch.size: 64
+pipeline.ordered: true
+pipeline.ecs_compatibility: v8
+queue.type: persisted
+queue.max_bytes: 64mb
+queue.checkpoint.writes: 128
+dead_letter_queue.enable: false
+log.level: warn
+log.format: json
+config.debug: false
+xpack.monitoring.enabled: false

@@ -29,12 +29,18 @@
     "stack:down": "node scripts/stack.mjs down",
     "stack:logs": "node scripts/stack.mjs logs --follow --tail 100",
     "stack:verify": "node scripts/verify-stack.mjs",
+    "observability:configure": "node scripts/observability-config.mjs",
+    "observability:up": "node scripts/observability.mjs up -d --build --wait --wait-timeout 420",
+    "observability:down": "node scripts/observability.mjs down",
+    "observability:logs": "node scripts/observability.mjs logs --follow --tail 100",
+    "observability:verify": "node scripts/verify-observability.mjs",
     "cluster:tools": "node scripts/install-cluster-tools.mjs",
     "cluster:configure": "node scripts/stack-config.mjs && node scripts/kubernetes-config.mjs",
-    "cluster:lint": ".local/bin/helm lint deploy/helm/peer-pulse",
+    "cluster:lint": ".local/bin/helm lint deploy/helm/peer-pulse && .local/bin/helm lint deploy/observability",
     "cluster:up": "node scripts/cluster.mjs",
     "cluster:verify": "node scripts/verify-cluster.mjs",
-    "cluster:backup": "node scripts/backup-cluster.mjs"
+    "cluster:backup": "node scripts/backup-cluster.mjs",
+    "cluster:observability": "node scripts/observability-cluster.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

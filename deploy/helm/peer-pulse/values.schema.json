@@ -31,6 +31,18 @@
       }
     },
     "developmentSeed": { "type": "boolean" },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "telemetrySecret": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
+        "caSecret": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
+        "endpoint": { "type": "string", "pattern": "^https://[a-z0-9.-]+(:[0-9]+)?/v1/traces$" },
+        "sampleRatio": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "migrationRevision": { "type": "string", "pattern": "^[a-z0-9-]{1,16}$" },
     "networkPolicy": {
       "type": "object",

@@ -1,0 +1,60 @@
+{{- if .Values.networkPolicy.enabled -}}
+{{- $root := . -}}
+{{- $routes := dict
+  "elasticsearch" (dict "ingress" (list "logstash" "kibana" "operator") "port" 9200 "egress" (dict))
+  "logstash" (dict "ingress" (list "fluent-bit") "port" 8080 "egress" (dict "elasticsearch" 9200))
+  "kibana" (dict "ingress" (list "operator") "port" 5601 "egress" (dict "elasticsearch" 9200))
+  "prometheus" (dict "ingress" (list "operator") "port" 9090 "egress" (dict "fluent-bit" 2020))
+  "fluent-bit" (dict "ingress" (list "prometheus") "port" 2020 "egress" (dict "logstash" 8080))
+  "operator" (dict "ingress" (list) "port" 3001 "egress" (dict "elasticsearch" 9200 "kibana" 5601 "prometheus" 9090))
+-}}
+{{- range $component, $route := $routes }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pulse-observability-{{ $component }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $component }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if $route.ingress }}
+    - from:
+        {{- range $source := $route.ingress }}
+        - podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $source }} }
+        {{- end }}
+      ports: [{ protocol: TCP, port: {{ $route.port }} }]
+    {{- end }}
+    {{- if eq $component "logstash" }}
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: api }
+      ports: [{ protocol: TCP, port: 8081 }]
+    {{- end }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    {{- range $destination, $port := $route.egress }}
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $destination }} }
+      ports: [{ port: {{ $port }}, protocol: TCP }]
+    {{- end }}
+    {{- if eq $component "prometheus" }}
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: api }
+      ports: [{ port: 3001, protocol: TCP }]
+    {{- end }}
+{{- end }}
+{{- end }}

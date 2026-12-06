@@ -72,4 +72,6 @@ The cluster acceptance command creates real backups and verifies the evaluation 
 
 ## Validation
 
+Optional self-hosted logging, tracing, dashboards and replica metrics are installed with `npm run cluster:observability`; see [the observability operator guide](observability.md). The application chart leaves export disabled until that separate stack and its private Secrets are provisioned.
+
 `npm run cluster:verify` requires the application images already built by `npm run stack:verify`. It installs a fresh uniquely named Kind cluster, verifies two API replicas, proves an allowed API-to-SFU connection and a denied web-to-SFU connection, exercises real Keycloak sign-in and separate-browser screen playback, repeats with TURN/TLS forced, and backs up the resulting databases. On a local machine, trust its generated CA before running browser acceptance. Required CI includes both Compose and Kubernetes acceptance; chart linting alone is insufficient.

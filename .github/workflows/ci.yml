@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  application:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -47,3 +47,22 @@ jobs:
         run: npm run stack:verify
       - name: Install and verify the Helm deployment in an isolated Kubernetes cluster
         run: npm run cluster:verify
+
+  observability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Verify self-hosted log ingestion, tracing, dashboards and metrics
+        run: node scripts/verify-observability.mjs
+
+  validate:
+    needs: [application, observability]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful application and observability checks
+        run: test "${{ needs.application.result }}" = success && test "${{ needs.observability.result }}" = success

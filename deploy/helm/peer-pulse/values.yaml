@@ -85,3 +85,11 @@ networkPolicy:
 # name for upgrades; an upgrade never deletes persistent data or reruns demo seeding.
 migrationRevision: "0018"
 developmentSeed: false
+
+observability:
+  enabled: false
+  namespace: peer-pulse-observability
+  telemetrySecret: peer-pulse-telemetry
+  caSecret: peer-pulse-observability-ca
+  endpoint: https://logstash.peer-pulse-observability.svc:8081/v1/traces
+  sampleRatio: 0.25

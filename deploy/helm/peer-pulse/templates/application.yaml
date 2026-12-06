@@ -25,6 +25,8 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $label }} }
+      annotations:
+        checksum/configuration: {{ include (print $root.Template.BasePath "/configuration.yaml") $root | sha256sum }}
     spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: false
@@ -52,6 +54,9 @@ spec:
           envFrom:
             - configMapRef: { name: {{ $name }}-application }
             - secretRef: { name: {{ $root.Values.secrets.api }} }
+            {{- if $root.Values.observability.enabled }}
+            - secretRef: { name: {{ $root.Values.observability.telemetrySecret }} }
+            {{- end }}
           startupProbe:
             httpGet: { path: /api/health, port: http }
             periodSeconds: 3
@@ -83,8 +88,16 @@ spec:
           {{- end }}
           resources:
             {{- toYaml $settings.resources | nindent 12 }}
-          volumeMounts: [{ name: temporary, mountPath: /tmp }]
-      volumes: [{ name: temporary, emptyDir: { sizeLimit: 64Mi } }]
+          volumeMounts:
+            - { name: temporary, mountPath: /tmp }
+            {{- if and (eq $component "api") $root.Values.observability.enabled }}
+            - { name: telemetry-ca, mountPath: /run/observability, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: temporary, emptyDir: { sizeLimit: 64Mi } }
+        {{- if and (eq $component "api") $root.Values.observability.enabled }}
+        - { name: telemetry-ca, secret: { secretName: {{ $root.Values.observability.caSecret }}, defaultMode: 0444 } }
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

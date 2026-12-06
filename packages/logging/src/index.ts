@@ -1,5 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { BoundedLogSink } from './bounded-sink.js';
+
+export { BoundedLogSink } from './bounded-sink.js';
+export const processLogSink = new BoundedLogSink(process.stdout);
 
 export interface LogContext {
   traceId: string;
@@ -59,7 +63,7 @@ function sanitize(value: unknown, seen = new WeakSet<object>(), depth = 0): unkn
 export class StructuredLogger {
   constructor(
     private readonly service: string,
-    private readonly sink: LogSink = process.stdout,
+    private readonly sink: LogSink = processLogSink,
     private readonly minimumLevel = 'info',
   ) {}
 

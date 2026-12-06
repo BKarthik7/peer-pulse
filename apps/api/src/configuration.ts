@@ -19,6 +19,9 @@ export class AppConfiguration {
   readonly livekitApiKey: string;
   readonly livekitApiSecret: string;
   readonly mediaGatewaySecret: string;
+  readonly telemetryEndpoint?: string;
+  readonly telemetrySecret: string;
+  readonly telemetrySampleRatio: number;
 
   constructor(environment: NodeJS.ProcessEnv = process.env) {
     const mode = environment.NODE_ENV ?? 'development';
@@ -85,6 +88,16 @@ export class AppConfiguration {
     }
     this.mediaGatewaySecret = this.value(environment, 'MEDIA_GATEWAY_SECRET', '');
     if (this.mediaGatewaySecret && !/^[A-Za-z0-9_-]{43,128}$/.test(this.mediaGatewaySecret)) throw new Error('MEDIA_GATEWAY_SECRET must be a deployment-specific base64url secret of at least 43 characters');
+    this.telemetrySecret = environment.TELEMETRY_SECRET ?? '';
+    if (this.telemetrySecret && !/^[A-Za-z0-9_-]{43,128}$/.test(this.telemetrySecret)) throw new Error('TELEMETRY_SECRET must contain at least 43 base64url characters');
+    if (environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) {
+      const endpoint = new URL(environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT);
+      if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || endpoint.pathname !== '/v1/traces') throw new Error('The OTLP endpoint must be an explicit HTTP(S) /v1/traces URL without credentials or queries');
+      if (!this.telemetrySecret) throw new Error('OTLP export requires TELEMETRY_SECRET');
+      this.telemetryEndpoint = endpoint.href;
+    }
+    this.telemetrySampleRatio = Number(environment.OTEL_TRACES_SAMPLE_RATIO ?? '0.25');
+    if (!Number.isFinite(this.telemetrySampleRatio) || this.telemetrySampleRatio < 0 || this.telemetrySampleRatio > 1) throw new Error('OTEL_TRACES_SAMPLE_RATIO must be between zero and one');
     Object.freeze(this);
   }
 

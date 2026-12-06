@@ -17,6 +17,11 @@ data:
   PORT: "3001"
   PUBLIC_URL: {{ .Values.publicUrl | quote }}
   LOG_LEVEL: info
+  {{- if .Values.observability.enabled }}
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: {{ .Values.observability.endpoint | quote }}
+  OTEL_TRACES_SAMPLE_RATIO: {{ .Values.observability.sampleRatio | quote }}
+  NODE_EXTRA_CA_CERTS: /run/observability/ca.crt
+  {{- end }}
   OIDC_ALLOWED_ORIGINS: {{ .Values.publicUrl | quote }}
   OIDC_INTERNAL_ORIGINS: {{ dict .Values.publicUrl (printf "http://%s-keycloak:8080" (include "pulse.name" .)) | toJson | quote }}
   LIVEKIT_URL: {{ printf "http://%s-livekit:7880" (include "pulse.name" .) | quote }}

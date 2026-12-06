@@ -1,0 +1,214 @@
+# Add after compose.yaml. Provision with scripts/observability-config.mjs and
+# pass both private compose.env files; no credentials are stored in this file.
+x-observability-logs: &operational-logs
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+x-collected-logs: &collected-logs
+  driver: fluentd
+  options:
+    fluentd-address: "127.0.0.1:24224"
+    fluentd-async: "true"
+    fluentd-buffer-limit: "1024"
+    mode: non-blocking
+    max-buffer-size: 1m
+    cache-max-size: 10m
+    cache-max-file: "3"
+    tag: pulse.application
+x-bootstrap: &bootstrap
+  image: node:24.23.0-bookworm-slim
+  user: "1000:1000"
+  working_dir: /workspace
+  entrypoint: [node, scripts/observability-bootstrap.mjs]
+  environment: &operator-environment
+    ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?Configure observability first}
+    LOGSTASH_WRITER_PASSWORD: ${LOGSTASH_WRITER_PASSWORD}
+    KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+    OBSERVER_PASSWORD: ${OBSERVER_PASSWORD}
+    OBSERVABILITY_CA_FILE: /run/tls/ca.crt
+  volumes:
+    - ./scripts/observability-bootstrap.mjs:/workspace/scripts/observability-bootstrap.mjs:ro
+    - ./deploy/observability/bootstrap.mjs:/workspace/deploy/observability/bootstrap.mjs:ro
+    - ./deploy/observability/dashboard.mjs:/workspace/deploy/observability/dashboard.mjs:ro
+    - ./.local/observability/ca.crt:/run/tls/ca.crt:ro
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  mem_limit: 128m
+  logging: *operational-logs
+
+services:
+  observability-files:
+    image: node:24.23.0-bookworm-slim
+    user: "0:0"
+    entrypoint: [node, /stage-tls.mjs]
+    volumes:
+      - ./deploy/observability/stage-tls.mjs:/stage-tls.mjs:ro
+      - ./.local/observability/ca.crt:/source/ca.crt:ro
+      - ./.local/observability/prometheus.token:/source/prometheus.token:ro
+      - ./.local/observability/elasticsearch:/source/elasticsearch:ro
+      - ./.local/observability/logstash:/source/logstash:ro
+      - ./.local/observability/kibana:/source/kibana:ro
+      - elasticsearch-tls:/target/elasticsearch
+      - logstash-tls:/target/logstash
+      - kibana-tls:/target/kibana
+      - fluent-bit-storage:/target/fluent-bit
+      - prometheus-token:/target/prometheus
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    logging: *operational-logs
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91
+    user: "1000:0"
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - ./deploy/observability/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+      - elasticsearch-tls:/usr/share/elasticsearch/config/tls:ro
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    ports: ["127.0.0.1:9200:9200"]
+    depends_on: { observability-files: { condition: service_completed_successfully } }
+    healthcheck:
+      test: [CMD-SHELL, 'curl -s --cacert config/tls/ca.crt -u "elastic:$${ELASTIC_PASSWORD}" https://localhost:9200/_cluster/health | grep -Eq ''"status":"(green|yellow)"''']
+      interval: 5s
+      timeout: 4s
+      retries: 60
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1536m
+    restart: unless-stopped
+    logging: *operational-logs
+
+  observability-storage:
+    <<: *bootstrap
+    command: [--storage-only]
+    depends_on: { elasticsearch: { condition: service_healthy } }
+
+  logstash:
+    image: peer-pulse-logstash:local
+    build: { context: ., dockerfile: deploy/Dockerfile.logstash }
+    user: "1000:0"
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m -XX:MaxDirectMemorySize=128m
+      LOGSTASH_WRITER_PASSWORD: ${LOGSTASH_WRITER_PASSWORD}
+      TELEMETRY_SECRET: ${TELEMETRY_SECRET}
+    volumes:
+      - ./deploy/observability/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./deploy/observability/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+      - ./deploy/observability/normalize.rb:/usr/share/logstash/filters/normalize.rb:ro
+      - logstash-tls:/run/tls:ro
+      - logstash-data:/usr/share/logstash/data
+    depends_on: { observability-storage: { condition: service_completed_successfully } }
+    healthcheck:
+      test: [CMD-SHELL, 'curl -sf http://localhost:9600/_node/stats/pipelines | grep -q ''"main"''']
+      interval: 5s
+      timeout: 4s
+      retries: 60
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: *operational-logs
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.5.7@sha256:e34ecf8da9b5d858cbdff21a9049b4f21ee99e1039933b20c4fbdf8b500eabf5
+    user: "1000:0"
+    environment:
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+      KIBANA_ENCRYPTION_KEY: ${KIBANA_ENCRYPTION_KEY}
+      KIBANA_SECURITY_KEY: ${KIBANA_SECURITY_KEY}
+      KIBANA_REPORTING_KEY: ${KIBANA_REPORTING_KEY}
+      NODE_OPTIONS: --max-old-space-size=1536
+      ELASTIC_APM_ACTIVE: "false"
+      ELASTIC_APM_DISABLE_SEND: "true"
+      ELASTIC_APM_SERVER_URL: http://127.0.0.1:8200
+    volumes:
+      - ./deploy/observability/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+      - kibana-tls:/run/tls:ro
+      - kibana-data:/usr/share/kibana/data
+    ports: ["127.0.0.1:5601:5601"]
+    depends_on: { observability-storage: { condition: service_completed_successfully } }
+    healthcheck:
+      test: [CMD-SHELL, 'curl -s --cacert /run/tls/ca.crt https://localhost:5601/api/status | grep -q ''"level":"available"''']
+      interval: 5s
+      timeout: 4s
+      retries: 60
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    restart: unless-stopped
+    logging: *operational-logs
+
+  observability-dashboards:
+    <<: *bootstrap
+    depends_on: { kibana: { condition: service_healthy } }
+
+  fluent-bit:
+    image: fluent/fluent-bit:5.2.1@sha256:8db4e4fc1009fd6dabac7e6a3366ad006ca0c3a140ea938db79044d52964943d
+    user: "65532:65532"
+    environment: { TELEMETRY_SECRET: "${TELEMETRY_SECRET}" }
+    volumes:
+      - ./deploy/observability/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./.local/observability/ca.crt:/run/tls/ca.crt:ro
+      - fluent-bit-storage:/var/fluent-bit/storage
+    ports: ["127.0.0.1:24224:24224"]
+    depends_on:
+      logstash: { condition: service_healthy }
+      observability-files: { condition: service_completed_successfully }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *operational-logs
+
+  api:
+    environment:
+      TELEMETRY_SECRET: ${TELEMETRY_SECRET}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: https://logstash:8081/v1/traces
+      NODE_EXTRA_CA_CERTS: /run/observability/ca.crt
+      OTEL_TRACES_SAMPLE_RATIO: ${OTEL_TRACES_SAMPLE_RATIO:-0.25}
+    volumes: ["./.local/observability/ca.crt:/run/observability/ca.crt:ro"]
+    logging: *collected-logs
+  web:
+    logging: *collected-logs
+  media-proxy:
+    logging: *collected-logs
+
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+      - --web.listen-address=0.0.0.0:9090
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-token:/run/metrics:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on: { observability-files: { condition: service_completed_successfully } }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    restart: unless-stopped
+    logging: *operational-logs
+
+volumes:
+  elasticsearch-tls:
+  logstash-tls:
+  kibana-tls:
+  elasticsearch-data:
+  logstash-data:
+  kibana-data:
+  fluent-bit-storage:
+  prometheus-token:
+  prometheus-data:

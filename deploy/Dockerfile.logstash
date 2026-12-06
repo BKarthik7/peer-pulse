@@ -1,0 +1,5 @@
+FROM docker.elastic.co/logstash/logstash:9.5.7@sha256:f5a6622629188d48b9e45ddc659384b35e097931ca2ea09df4394508ba900c21
+# The bundled HTTP input predates configurable response content. OTLP needs a
+# JSON acknowledgement; verify the exact upstream plugin before installation.
+ADD --checksum=sha256:3ccbc8df97d759977cc5e02d9d7b9dd4524657abbe79c80b8b6abf3ab195ee93 --chown=1000:0 https://rubygems.org/downloads/logstash-input-http-4.3.0-java.gem /tmp/logstash-input-http-4.3.0-java.gem
+RUN bin/logstash-plugin install /tmp/logstash-input-http-4.3.0-java.gem && rm /tmp/logstash-input-http-4.3.0-java.gem
