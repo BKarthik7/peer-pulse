@@ -1,0 +1,4 @@
+# Merge after compose.yaml when the API runs on the host through npm run dev:api.
+services:
+  livekit:
+    volumes: ["./.local/stack/livekit.host.json:/etc/livekit.json:ro"]
