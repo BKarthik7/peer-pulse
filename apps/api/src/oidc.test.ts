@@ -123,8 +123,8 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 
-async function begin() {
-  const response = await fetch(`${apiUrl}/auth/${slug}/start`, { redirect: 'manual' });
+async function begin(returnTo?: string) {
+  const response = await fetch(`${apiUrl}/auth/${slug}/start${returnTo === undefined ? '' : `?returnTo=${encodeURIComponent(returnTo)}`}`, { redirect: 'manual' });
   expect(response.status).toBe(302);
   expect(response.headers.get('set-cookie')).toContain('HttpOnly');
   const authorization = new URL(response.headers.get('location')!);
@@ -190,6 +190,20 @@ it('rejects untrusted discovered endpoints before contacting them', async () => 
     expect((await response.json()).error.code).toBe('SSO_CONFIGURATION_INVALID');
   } finally {
     provider.untrustedJwks = false;
+  }
+});
+
+it('binds a safe session destination to its OIDC flow and rejects redirect escapes', async () => {
+  const sessionId = randomUUID();
+  const path = `/t/${slug}/sessions/${sessionId}`;
+  const login = await begin(path);
+  const response = await callback(login.authorization, provider.issue(login.authorization, subject), login.cookie);
+  expect(response.status).toBe(302);
+  expect(response.headers.get('location')).toBe(path);
+  for (const returnTo of ['https://elsewhere.test', '//elsewhere.test', `/t/${secondSlug}`, `/t/${slug}/sessions/../other`, `${path}?next=elsewhere`, `/t/${slug}/sessions/%2F%2Felsewhere`]) {
+    const denied = await fetch(`${apiUrl}/auth/${slug}/start?${new URLSearchParams({ returnTo })}`, { redirect: 'manual' });
+    expect(denied.status).toBe(400);
+    expect((await denied.json()).error.code).toBe('INVALID_RETURN_PATH');
   }
 });
 
