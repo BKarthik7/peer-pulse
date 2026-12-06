@@ -72,9 +72,15 @@ it('requires an instructor assignment and makes removal effective immediately', 
   const adminHeaders = await headers('admin');
   const assigned = await fetch(`${classUrl}/teachers`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ userId: people.teacher }) });
   expect(assigned.status).toBe(201);
+  const teacherList = await fetch(`${classUrl}/teachers`, { headers: adminHeaders });
+  expect(teacherList.status).toBe(200);
+  expect(await teacherList.json()).toEqual([{ userId: people.teacher, displayName: 'teacher' }]);
+  expect((await fetch(`${classUrl}/teachers`, { headers: teacherHeaders })).status).toBe(403);
+  expect((await fetch(`${classUrl}/teachers`, { headers: await headers('peer') })).status).toBe(403);
   expect((await fetch(classUrl, { headers: teacherHeaders })).status).toBe(200);
   expect((await fetch(`${classUrl}/teachers/${people.teacher}`, { method: 'DELETE', headers: adminHeaders })).status).toBe(200);
   expect((await fetch(classUrl, { headers: teacherHeaders })).status).toBe(404);
+  expect(await (await fetch(`${classUrl}/teachers`, { headers: adminHeaders })).json()).toEqual([]);
 });
 
 it('prevents peers from creating classes and limits peers to enrolled classes', async () => {

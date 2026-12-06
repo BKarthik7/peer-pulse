@@ -3,7 +3,7 @@ import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import type { Principal } from '@peer-pulse/contracts';
 import { DatabaseService, type TenantDatabase } from './database.js';
 import { classes, classTeachers } from './academic.schema.js';
-import { auditEvents, memberships } from './schema.js';
+import { auditEvents, identities, memberships } from './schema.js';
 import { ApiError } from './errors.js';
 import { currentLogContext } from '@peer-pulse/logging';
 
@@ -19,6 +19,15 @@ export class ClassRepository {
 
   get(principal: Principal, classId: string) {
     return this.database.tenant(principal.tenantId, db => this.getIn(db, principal, classId));
+  }
+
+  teachers(principal: Principal, classId: string) {
+    return this.database.tenant(principal.tenantId, async db => {
+      await this.getIn(db, principal, classId);
+      return db.select({ userId: identities.id, displayName: identities.displayName }).from(classTeachers)
+        .innerJoin(identities, eq(identities.id, classTeachers.userId))
+        .where(and(eq(classTeachers.tenantId, principal.tenantId), eq(classTeachers.classId, classId))).orderBy(asc(identities.displayName));
+    });
   }
 
   async getIn(db: TenantDatabase, principal: Principal, classId: string) {

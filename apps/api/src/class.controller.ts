@@ -37,6 +37,12 @@ export class ClassController {
     return this.service.assign(request.authentication.principal, parseInput(z.uuid(), id), body.userId);
   }
 
+  @Get(':classId/teachers')
+  @RequirePermission('members.manage')
+  teachers(@Req() request: AuthenticatedRequest, @Param('classId') id: string) {
+    return this.service.teachers(request.authentication.principal, parseInput(z.uuid(), id));
+  }
+
   @Delete(':classId/teachers/:userId')
   @RequirePermission('members.manage')
   unassign(@Req() request: AuthenticatedRequest, @Param('classId') id: string, @Param('userId') userId: string) {

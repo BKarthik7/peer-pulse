@@ -19,7 +19,7 @@ export class EvaluationFixture {
   readonly urls: string[] = [];
   readonly owner: Pool;
 
-  constructor(databaseUrl: string) { this.owner = new Pool({ connectionString: databaseUrl }); }
+  constructor(databaseUrl: string, private readonly publicOrigin = 'http://localhost:5173') { this.owner = new Pool({ connectionString: databaseUrl }); }
 
   role(user: keyof EvaluationFixture['users']): TenantRole {
     if (user === 'lab') return 'lab_instructor';
@@ -53,7 +53,7 @@ export class EvaluationFixture {
   async request(path: string, user: keyof EvaluationFixture['users'] = 'peer', body?: unknown, server = 0, tenantId = this.tenantId) {
     const service = this.apps[server]!.get(LoginSessionService);
     const login = await service.create({ tenantId, userId: this.users[user], role: this.role(user), displayName: user });
-    return fetch(`${this.urls[server]}/api/tenants/${tenantId}/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie: `${service.cookieName(tenantId)}=${login.token}`, origin: 'http://localhost:5173', 'x-csrf-token': login.csrfToken, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+    return fetch(`${this.urls[server]}/api/tenants/${tenantId}/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie: `${service.cookieName(tenantId)}=${login.token}`, origin: this.publicOrigin, 'x-csrf-token': login.csrfToken, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   }
 
   async publish(definition: unknown) {
