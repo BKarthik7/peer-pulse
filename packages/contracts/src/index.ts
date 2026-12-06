@@ -51,7 +51,7 @@ export interface PresentationRoundView {
   tenantId: string; id: string; sessionId: string; projectId: string; teamId: string;
   position: number; status: PresentationStatus; presentationSeconds: number; evaluationSeconds: number;
   startedAt: string | null; presentationDeadline: string | null; evaluationStartedAt: string | null;
-  evaluationDeadline: string | null; completedAt: string | null; presenterIds: string[]; canEvaluate: boolean;
+  evaluationDeadline: string | null; completedAt: string | null; presenterIds: string[]; canEvaluate: boolean; rubricVersionId: string | null;
 }
 
 export interface MeetingSnapshotView {

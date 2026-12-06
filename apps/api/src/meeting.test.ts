@@ -16,6 +16,10 @@ const emptyTeamId = randomUUID();
 const wrongTeamId = randomUUID();
 const foreignSessionId = randomUUID();
 const users = { admin: randomUUID(), teacher: randomUUID(), peer: randomUUID(), second: randomUUID(), outsider: randomUUID(), unassigned: randomUUID() };
+const ratingId = randomUUID();
+const textId = randomUUID();
+const definition = { title: 'Presentation rubric', criteria: [{ id: ratingId, type: 'rating', label: 'Clarity', required: true, min: 1, max: 5, weight: 2 }, { id: textId, type: 'text', label: 'Feedback', required: false, maxLength: 2000 }] };
+let rubricVersion = 0;
 type User = keyof typeof users;
 const roleOf = (user: User): TenantRole => user === 'unassigned' ? 'teacher' : ['second', 'outsider'].includes(user) ? 'peer' : user as TenantRole;
 interface Snapshot { id: string; status: string; revision: number; serverTime: string; rounds: Array<{ id: string; status: string; position: number; presenterIds: string[]; canEvaluate: boolean; presentationDeadline: string | null; evaluationDeadline: string | null; completedAt: string | null; eligiblePeerIds?: string[] }> }
@@ -51,6 +55,7 @@ beforeAll(async () => {
     urls.push(await app.getUrl());
   }
   sessions = apps[0]!.get(LoginSessionService);
+  await publishRubric();
 });
 
 afterAll(async () => {
@@ -71,6 +76,13 @@ async function meeting(): Promise<Snapshot> {
   const response = await request(`projects/${projectId}/sessions`, 'teacher', { id: randomUUID(), title: 'Presentation day' });
   expect(response.status).toBe(201);
   return response.json();
+}
+async function publishRubric() {
+  const response = await request(`projects/${projectId}/rubrics`, 'teacher', { id: randomUUID(), expectedVersion: rubricVersion, definition });
+  expect(response.status).toBe(201);
+  const rubric = await response.json();
+  rubricVersion = rubric.version;
+  return rubric;
 }
 async function command(snapshot: Snapshot, action: string): Promise<Snapshot> {
   const response = await request(`sessions/${snapshot.id}/commands`, 'teacher', { expectedRevision: snapshot.revision, action });
@@ -230,5 +242,84 @@ it('rolls back a state transition if its audit write fails', async () => {
   } finally {
     await owner.query('DROP TRIGGER reject_meeting_audit_fixture ON pulse.audit_events');
     await owner.query('DROP FUNCTION pulse.reject_meeting_audit_fixture()');
+  }
+});
+
+it('publishes rating and text versions and freezes a round while later rounds use the new rubric', async () => {
+  const first = await publishRubric();
+  let snapshot = await liveRound();
+  const path = `sessions/${snapshot.id}/rounds/${snapshot.rounds[0]!.id}/rubric`;
+  const second = await publishRubric();
+  expect(second.version).toBe(first.version + 1);
+  const frozen = await (await request(path, 'second')).json();
+  expect(frozen).toMatchObject({ id: first.id, definition, definitionHash: first.definitionHash });
+  snapshot = await roundCommand(await roundCommand(snapshot, 'open_evaluation'), 'complete');
+  snapshot = await queue(snapshot);
+  snapshot = await roundCommand(snapshot, 'start', 1);
+  expect((await (await request(`sessions/${snapshot.id}/rounds/${snapshot.rounds[1]!.id}/rubric`, 'second')).json()).id).toBe(second.id);
+  const history = await (await request(`projects/${projectId}/rubrics`, 'peer')).json();
+  expect(history.currentVersionId).toBe(second.id);
+  expect(history.versions[0].id).toBe(second.id);
+});
+
+it('serializes rubric publication across API instances and retries without restoring an old version', async () => {
+  const expectedVersion = rubricVersion;
+  const bodies = [0, 1].map(() => ({ id: randomUUID(), expectedVersion, definition }));
+  const responses = await Promise.all(bodies.map((body, server) => request(`projects/${projectId}/rubrics`, 'teacher', body, server)));
+  expect(responses.map(response => response.status).sort()).toEqual([201, 409]);
+  const winner = responses.findIndex(response => response.status === 201);
+  const created = await responses[winner]!.json();
+  rubricVersion = created.version;
+  const next = await publishRubric();
+  const retry = await request(`projects/${projectId}/rubrics`, 'teacher', { definition: { criteria: definition.criteria, title: definition.title }, expectedVersion, id: bodies[winner]!.id });
+  expect(retry.status).toBe(201);
+  expect((await retry.json()).id).toBe(created.id);
+  expect((await (await request(`projects/${projectId}/rubrics`)).json()).currentVersionId).toBe(next.id);
+  expect((await request(`projects/${projectId}/rubrics`, 'teacher', { ...bodies[winner], definition: { ...definition, title: 'Different' } })).status).toBe(409);
+});
+
+it('rejects malformed criteria and denies peer, unassigned teacher, outsider and cross-tenant rubric access', async () => {
+  const body = { id: randomUUID(), expectedVersion: rubricVersion, definition };
+  for (const criteria of [[], [definition.criteria[1]], [definition.criteria[0], definition.criteria[0]], [{ ...definition.criteria[0], min: 5, max: 1 }], [{ ...definition.criteria[0], weight: 0 }], [{ ...definition.criteria[1], maxLength: 4001 }, definition.criteria[0]]]) {
+    expect((await request(`projects/${projectId}/rubrics`, 'teacher', { ...body, definition: { ...definition, criteria } })).status).toBe(400);
+  }
+  expect((await request(`projects/${projectId}/rubrics`, 'peer', body)).status).toBe(403);
+  expect((await request(`projects/${projectId}/rubrics`, 'unassigned', body)).status).toBe(404);
+  expect((await request(`projects/${projectId}/rubrics`, 'outsider')).status).toBe(404);
+  const foreign = await owner.query('SELECT id FROM pulse.presentation_rounds WHERE tenant_id=$1 LIMIT 1', [tenantId]);
+  expect((await request(`sessions/${foreignSessionId}/rounds/${foreign.rows[0].id}/rubric`, 'admin')).status).toBe(404);
+});
+
+it('requires a rubric for a new round and keeps unstarted or legacy rounds explicit', async () => {
+  const current = await owner.query('SELECT rubric_version_id FROM pulse.project_rubrics WHERE tenant_id=$1 AND project_id=$2', [tenantId, projectId]);
+  await owner.query('DELETE FROM pulse.project_rubrics WHERE tenant_id=$1 AND project_id=$2', [tenantId, projectId]);
+  try {
+    const snapshot = await command(await command(await queue(await meeting()), 'open_lobby'), 'start_live');
+    const path = `sessions/${snapshot.id}/rounds/${snapshot.rounds[0]!.id}`;
+    expect((await request(`${path}/rubric`, 'peer')).status).toBe(409);
+    const response = await request(`${path}/commands`, 'teacher', { expectedRevision: snapshot.revision, action: 'start' });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe('RUBRIC_REQUIRED');
+    expect((await (await request(`sessions/${snapshot.id}`)).json()).revision).toBe(snapshot.revision);
+  } finally {
+    await owner.query('INSERT INTO pulse.project_rubrics(tenant_id,project_id,rubric_version_id) VALUES($1,$2,$3)', [tenantId, projectId, current.rows[0].rubric_version_id]);
+  }
+});
+
+it('enforces immutable definitions, frozen references and tenant isolation in PostgreSQL', async () => {
+  const snapshot = await liveRound();
+  const first = await (await request(`sessions/${snapshot.id}/rounds/${snapshot.rounds[0]!.id}/rubric`)).json();
+  const second = await publishRubric();
+  await expect(owner.query('UPDATE pulse.presentation_rounds SET rubric_version_id=$1 WHERE tenant_id=$2 AND id=$3', [second.id, tenantId, snapshot.rounds[0]!.id])).rejects.toThrow('Round rubric is immutable');
+  const client = await owner.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE peerpulse_app');
+    await client.query("SELECT set_config('pulse.tenant_id',$1,true)", [otherTenantId]);
+    expect((await client.query('SELECT id FROM pulse.rubric_versions WHERE id=$1', [first.id])).rows).toHaveLength(0);
+    await expect(client.query('UPDATE pulse.rubric_versions SET definition=definition WHERE id=$1', [first.id])).rejects.toThrow('permission denied');
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
   }
 });
