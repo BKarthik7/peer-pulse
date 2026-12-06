@@ -207,6 +207,16 @@ export async function clusterUp({ cluster = 'peer-pulse', skipBuild = false, ...
       'keycloak',
       'livekit',
     ]);
+  await run('docker', [
+    'build',
+    '-f',
+    'deploy/Dockerfile.keycloak',
+    '--build-arg',
+    'KEYCLOAK_HTTP_RELATIVE_PATH=/sso',
+    '-t',
+    'peer-pulse-keycloak-kubernetes:local',
+    '.',
+  ]);
   await run(bin('kind'), [
     'load',
     'docker-image',
@@ -215,7 +225,7 @@ export async function clusterUp({ cluster = 'peer-pulse', skipBuild = false, ...
     'peer-pulse-api:local',
     'peer-pulse-web:local',
     'peer-pulse-media-proxy:local',
-    'peer-pulse-keycloak:local',
+    'peer-pulse-keycloak-kubernetes:local',
     'peer-pulse-livekit:local',
   ]);
   await helm(['lint', 'deploy/helm/peer-pulse', '-f', '.local/kubernetes/values.json']);
