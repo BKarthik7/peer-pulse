@@ -123,6 +123,9 @@ services:
       KIBANA_SECURITY_KEY: ${KIBANA_SECURITY_KEY}
       KIBANA_REPORTING_KEY: ${KIBANA_REPORTING_KEY}
       NODE_OPTIONS: --max-old-space-size=1536
+      ELASTIC_APM_ACTIVE: "false"
+      ELASTIC_APM_DISABLE_SEND: "true"
+      ELASTIC_APM_SERVER_URL: http://127.0.0.1:8200
     volumes:
       - ./deploy/observability/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
       - kibana-tls:/run/tls:ro

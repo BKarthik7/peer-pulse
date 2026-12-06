@@ -54,6 +54,9 @@ spec:
             - { name: LS_JAVA_OPTS, value: "-Xms256m -Xmx256m -XX:MaxDirectMemorySize=128m" }
             {{- else }}
             - { name: NODE_OPTIONS, value: "--max-old-space-size=1536" }
+            - { name: ELASTIC_APM_ACTIVE, value: "false" }
+            - { name: ELASTIC_APM_DISABLE_SEND, value: "true" }
+            - { name: ELASTIC_APM_SERVER_URL, value: "http://127.0.0.1:8200" }
             {{- end }}
           {{- end }}
           startupProbe:
