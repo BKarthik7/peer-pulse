@@ -19,7 +19,7 @@ A fresh implementation of a platform for team presentations and peer evaluation.
 
 The implementation follows the [architecture and delivery decisions](docs/architecture.md).
 
-The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main.
+The target self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main. The full ELK integration remains in the observability milestone.
 
 ## Run the workspace
 
@@ -87,21 +87,25 @@ Open `http://localhost:5173` and choose `northlab` or `southlab`. Initial accoun
 
 The generator preserves existing credentials and an existing root `.env`. It creates a runtime-only `application.env`, a separate `operator.env` for privileged migrations/bootstrap, and private Compose configuration. The API login cannot assume migration-owner or provisioning roles. One-time demo seeding never restores roles or access changed afterward. `npm run stack:down` stops services while preserving database and Redis volumes; `npm run stack:logs` follows their logs.
 
-Compose binds published ports to loopback. PostgreSQL 18 stores its volume at `/var/lib/postgresql`; Redis uses password authentication, append-only persistence and a no-eviction limit. The API and web images run without root, use read-only filesystems, and expose separate readiness/liveness checks. Keycloak is built with health/metrics support. LiveKit advertises local media ports and uses its own STUN/TURN service, with no public discovery fallback. Container image versions are pinned. HTTPS Kubernetes routing and cached-token signaling enforcement are delivered separately in issue #28.
+Compose binds published ports to loopback. PostgreSQL 18 stores its volume at `/var/lib/postgresql`; Redis uses password authentication, append-only persistence and a no-eviction limit. Application images run without root and use read-only filesystems. Keycloak is built with health/metrics support. LiveKit uses its own STUN/TURN service, with no public discovery fallback. Raw signaling stays private; `/media` passes through a cookie-bound authorization gate that checks current login and publishing rights. Container image versions are pinned.
 
 For source development with containerized infrastructure:
 
 ```sh
 npm run stack:configure
-docker compose --env-file .local/stack/compose.env -f compose.yaml -f deploy/compose.host-dev.yaml up -d --build postgres redis keycloak livekit
+docker compose --env-file .local/stack/compose.env -f compose.yaml -f deploy/compose.host-dev.yaml up -d --build postgres redis keycloak livekit media-proxy
 docker compose --env-file .local/stack/compose.env up --build migrate seed
 npm run dev:api
 # In another terminal:
 npm run dev:web
 ```
 
-The host-development override directs signed media callbacks to the host API. Use the generated `application.env` to update an existing `.env` if its settings differ. API source edits recompile and restart only after a successful TypeScript build. Rebuild shared package sources with `npm run build:packages` after editing them.
+The host-development override directs signed callbacks and media authorization to the host API. It explicitly exposes SFU administration on loopback port 7883 for the server SDK; this development escape hatch also exposes raw signaling, so use the complete container or Kubernetes deployment when validating cached-token enforcement. Use the generated `application.env` to update an existing `.env` if its settings differ. API source edits recompile and restart only after a successful TypeScript build. Rebuild shared package sources with `npm run build:packages` after editing them.
 
 Initialize a real institution with an owner connection using `npm run bootstrap:tenant -- --input <private-json-file>`. Input fields are `slug`, `name`, `issuer`, `clientId`, `adminSubject`, `adminDisplayName`, and optionally `id`. Configure `OIDC_ALLOWED_ORIGINS` on the API. If a container or pod needs a private OIDC address, `OIDC_INTERNAL_ORIGINS` maps the trusted public origin to its internal HTTP origin; canonical metadata and token issuer checks remain intact. Bootstrap retries cannot overwrite institution settings or restore revoked initial access.
 
-`npm run stack:verify` starts a uniquely named temporary Compose project, runs real Keycloak browser sign-in and presentation/evaluation/export workflows, verifies tenant isolation and self-hosted ICE settings, then removes only that temporary project's volumes. It requires the published local ports to be free. Required CI runs this check in addition to the native integration suite; Docker is not available in the current local agent environment.
+`npm run stack:verify` starts a uniquely named temporary Compose project, runs real Keycloak browser sign-in and presentation/evaluation/export workflows, verifies tenant isolation, self-hosted ICE, revoked-token proxy denial and forced TURN screen playback, then removes only that temporary project's volumes. It requires the published local ports to be free.
+
+## Kubernetes
+
+The [Kubernetes deployment guide](docs/kubernetes.md) covers the Helm chart, verified tool installation, HTTPS, media ports, persistent volumes, private secrets, backups, and restore ownership. Run `npm run cluster:tools`, then `npm run cluster:up`. The default local cluster uses two stateless API pods and NGINX Gateway Fabric; Calico enforces network policies. Required CI installs the chart into a disposable Kind cluster and exercises the real browser workflows. Docker/Kubernetes execution is performed in CI because the current local agent environment has no Docker daemon.
