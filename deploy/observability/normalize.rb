@@ -51,11 +51,13 @@ rescue JSON::ParserError, ArgumentError, KeyError, TypeError
 end
 
 test 'drops unstructured and unexpected services' do
+  parameters { {} }
   in_event { { 'document' => { 'log' => 'secret error message' }, '@metadata' => { 'stream' => 'logs' } } }
   expect('does not index raw text') { |events| events.empty? }
 end
 
 test 'keeps trace correlation while removing private payloads and HTTP metadata' do
+  parameters { {} }
   in_event do
     { '@metadata' => { 'stream' => 'logs' }, 'headers' => { 'authorization' => 'secret' },
       'document' => { 'service' => 'peer-pulse-api', 'event' => 'http.completed', 'traceId' => 'a' * 32,

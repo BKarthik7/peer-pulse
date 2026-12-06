@@ -28,8 +28,10 @@ const ca = await readFile('.local/observability/ca.crt');
 const operator = new ObservabilityBootstrap(state, ca, 'https://localhost:9200', 'https://localhost:5601');
 try {
   await run('docker', [...args, 'config', '--quiet']);
-  await run('docker', [...args, 'up', '-d', '--build', '--wait', '--wait-timeout', '420']);
+  await run('docker', [...args, 'build']);
+  await run('docker', [...args, 'run', '--rm', '--no-deps', 'observability-files']);
   await run('docker', [...args, 'run', '--rm', '--no-deps', 'logstash', '--path.data', '/tmp/config-check', '--config.test_and_exit']);
+  await run('docker', [...args, 'up', '-d', '--wait', '--wait-timeout', '420']);
   const { publicUrl } = JSON.parse(await readFile('.local/stack/state.json', 'utf8'));
   const traceId = randomBytes(16).toString('hex');
   const canary = `private-canary-${randomBytes(12).toString('hex')}`;
