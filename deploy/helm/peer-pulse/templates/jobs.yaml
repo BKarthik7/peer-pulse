@@ -6,13 +6,15 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ $name }}-{{ $job }}-{{ $rootRevision := $.Values.migrationRevision }}{{ $rootRevision }}
+  name: {{ $name }}-{{ $job }}-{{ $.Values.migrationRevision }}-{{ $.Release.Revision }}
   labels:
     {{- include "pulse.labels" $ | nindent 4 }}
     app.kubernetes.io/component: operator
+    peer-pulse.io/job: {{ $job }}
 spec:
   backoffLimit: 6
   activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
   template:
     metadata:
       labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: operator }

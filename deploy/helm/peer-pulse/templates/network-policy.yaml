@@ -1,0 +1,69 @@
+{{- if .Values.networkPolicy.enabled -}}
+{{- $root := . -}}
+{{- $name := include "pulse.name" . -}}
+{{- $routes := dict
+  "api" (dict "ingress" (list "web" "media-proxy" "livekit" "operator") "port" 3001 "egress" (dict "postgres" 5432 "redis" 6379 "livekit" 7880 "keycloak" 8080))
+  "web" (dict "ingress" (list) "port" 8080 "gateway" true "egress" (dict "api" 3001 "media-proxy" 8080))
+  "media-proxy" (dict "ingress" (list "web") "port" 8080 "gateway" true "egress" (dict "api" 3001 "livekit" 7880))
+  "postgres" (dict "ingress" (list "api" "operator" "keycloak") "port" 5432 "egress" (dict))
+  "redis" (dict "ingress" (list "api" "livekit") "port" 6379 "egress" (dict))
+  "keycloak" (dict "ingress" (list "api") "port" 8080 "gateway" true "egress" (dict "postgres" 5432))
+  "livekit" (dict "ingress" (list "api" "media-proxy") "port" 7880 "egress" (dict "api" 3001 "redis" 6379))
+  "operator" (dict "ingress" (list) "port" 3001 "egress" (dict "postgres" 5432 "api" 3001))
+-}}
+{{- range $component, $route := $routes }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-{{ $component }}
+  labels:
+    {{- include "pulse.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $component }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if or (gt (len $route.ingress) 0) $route.gateway }}
+    - from:
+        {{- range $source := $route.ingress }}
+        - podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $source }} }
+        {{- end }}
+        {{- if $route.gateway }}
+        - podSelector:
+            matchLabels: { peer-pulse.io/gateway: {{ $root.Release.Name | quote }} }
+        {{- end }}
+      ports: [{ port: {{ $route.port }}, protocol: TCP }]
+    {{- end }}
+    {{- if eq $component "livekit" }}
+    # Public media ports are separate from signaling, which only the API/proxy can reach.
+    - ports:
+        - { port: {{ $root.Values.livekit.tcpPort }}, protocol: TCP }
+        - { port: {{ $root.Values.livekit.udpPort }}, protocol: UDP }
+        - { port: {{ $root.Values.livekit.turnUdpPort }}, protocol: UDP }
+        - { port: {{ $root.Values.livekit.turnTlsPort }}, protocol: TCP }
+    {{- end }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    {{- range $destination, $port := $route.egress }}
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $destination }} }
+      ports: [{ port: {{ $port }}, protocol: TCP }]
+    {{- end }}
+    {{- if eq $component "livekit" }}
+    # ICE sends to browser-selected UDP ports. SFU credentials and embedded TURN's
+    # exact self-address/media-port restriction constrain the application protocol.
+    - ports: [{ protocol: UDP }]
+    {{- end }}
+    {{- if and (eq $component "api") $root.Values.networkPolicy.extraApiEgress }}
+    {{- toYaml $root.Values.networkPolicy.extraApiEgress | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}
