@@ -6,7 +6,7 @@
   "kibana" (dict "ingress" (list "operator") "port" 5601 "egress" (dict "elasticsearch" 9200))
   "prometheus" (dict "ingress" (list "operator") "port" 9090 "egress" (dict "fluent-bit" 2020))
   "fluent-bit" (dict "ingress" (list "prometheus") "port" 2020 "egress" (dict "logstash" 8080))
-  "operator" (dict "ingress" (list) "port" 3001 "egress" (dict "elasticsearch" 9200 "kibana" 5601))
+  "operator" (dict "ingress" (list) "port" 3001 "egress" (dict "elasticsearch" 9200 "kibana" 5601 "prometheus" 9090))
 -}}
 {{- range $component, $route := $routes }}
 ---

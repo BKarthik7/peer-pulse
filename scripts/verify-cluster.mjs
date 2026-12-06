@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
 import { backupCluster } from './backup-cluster.mjs';
 import { checkMediaLogs } from './check-media-logs.mjs';
+import { installObservability, verifyClusterTelemetry } from './observability-cluster.mjs';
 
 const cluster = `peer-pulse-verify-${process.pid}`;
 const kind = resolve('.local/bin/kind');
@@ -200,6 +201,8 @@ try {
     listing.includes('TABLE DATA pulse evaluation_submissions'),
     'The actual backup must contain persisted evaluations',
   );
+  await installObservability(deployment, { sampleRatio: 1 });
+  await verifyClusterTelemetry(deployment);
   console.log(
     'Kubernetes SSO, tenant workflows, private signaling, direct screen playback and TURN/TLS playback passed.',
   );
@@ -246,6 +249,23 @@ try {
         deployment.settings.namespace,
         '-o',
         'yaml',
+      ]);
+      await deployment.kubectl([
+        'get',
+        'pods,pvc,jobs',
+        '-n',
+        'peer-pulse-observability',
+      ]);
+      await deployment.kubectl([
+        'logs',
+        '-n',
+        'peer-pulse-observability',
+        '-l',
+        'app.kubernetes.io/instance=telemetry',
+        '--all-containers',
+        '--prefix',
+        '--tail=60',
+        '--max-log-requests=12',
       ]);
       await deployment.kubectl([
         'get',
