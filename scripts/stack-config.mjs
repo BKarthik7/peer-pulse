@@ -173,7 +173,10 @@ const livekit = {
     tcp_port: 7881,
     udp_port: 7882,
     use_external_ip: false,
-    enable_loopback_candidate: true,
+    // Docker forwards the host's loopback ports to the container's network interface.
+    // Gathering container-loopback candidates as well rewrites distinct sockets to
+    // the same advertised address, allowing ICE to select an unreachable socket.
+    enable_loopback_candidate: false,
     stun_servers: ['127.0.0.1:3478'],
   },
   turn: { enabled: true, udp_port: 3478, domain: 'localhost' },
