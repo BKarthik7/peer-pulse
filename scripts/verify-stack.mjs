@@ -10,6 +10,8 @@ const args = [
   project,
   '-f',
   'compose.yaml',
+  '-f',
+  'deploy/compose.validation.yaml',
 ];
 const run = (command, parameters) =>
   new Promise((resolve, reject) => {
