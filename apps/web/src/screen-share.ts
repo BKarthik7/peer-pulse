@@ -1,7 +1,7 @@
 import { ConnectionState, ParticipantEvent, Room, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
 
-export interface ScreenPermission { set(enabled: boolean): Promise<void>; renew?(): Promise<void> }
-export type ScreenShareState = 'idle' | 'requesting' | 'sharing' | 'stopping' | 'error';
+export interface ScreenPermission { set(enabled: boolean): Promise<void>; renew?(): Promise<void>; resume?(): Promise<void> }
+export type ScreenShareState = 'idle' | 'requesting' | 'sharing' | 'reconnecting' | 'stopping' | 'error';
 export interface ScreenShareStatus { state: ScreenShareState; message?: string; errorId?: string }
 
 /** One capture lifecycle per connected room. Capture always starts inside the user's gesture. */
@@ -17,10 +17,13 @@ export class ScreenShare {
   constructor(private readonly room: Room, private readonly permission: ScreenPermission, private readonly status: (value: ScreenShareStatus) => void) {
     room.on(RoomEvent.Disconnected, this.disconnected);
     room.on(RoomEvent.LocalTrackUnpublished, this.unpublished);
+    room.on(RoomEvent.Reconnecting, this.reconnecting);
+    room.on(RoomEvent.SignalReconnecting, this.reconnecting);
+    room.on(RoomEvent.Reconnected, this.reconnected);
   }
 
   async start(options: { audio?: boolean; preferCurrentTab?: boolean } = {}): Promise<void> {
-    if (this.state === 'requesting' || this.state === 'sharing' || this.stopping) return;
+    if (this.state === 'requesting' || this.state === 'sharing' || this.state === 'reconnecting' || this.stopping) return;
     if (this.room.state !== ConnectionState.Connected) { this.report('Join the session before sharing a screen.'); return; }
     if (!navigator.mediaDevices?.getDisplayMedia) { this.report('Screen sharing needs a supported browser on HTTPS or localhost.'); return; }
     const generation = ++this.generation;
@@ -50,7 +53,7 @@ export class ScreenShare {
     } catch (error) {
       const message = this.message(error);
       await this.stop();
-      this.report(message, error instanceof Error && 'errorId' in error ? String(error.errorId) : undefined);
+      this.report(message, error instanceof Error && 'errorId' in error && typeof error.errorId === 'string' ? error.errorId : undefined);
     }
   }
 
@@ -62,6 +65,9 @@ export class ScreenShare {
   async dispose(): Promise<void> {
     this.room.off(RoomEvent.Disconnected, this.disconnected);
     this.room.off(RoomEvent.LocalTrackUnpublished, this.unpublished);
+    this.room.off(RoomEvent.Reconnecting, this.reconnecting);
+    this.room.off(RoomEvent.SignalReconnecting, this.reconnecting);
+    this.room.off(RoomEvent.Reconnected, this.reconnected);
     await this.stop();
   }
 
@@ -104,9 +110,10 @@ export class ScreenShare {
   private scheduleRenewal(generation: number): void {
     if (!this.permission.renew) return;
     this.renewal = setTimeout(() => {
-      if (generation !== this.generation || this.state !== 'sharing') return;
+      this.renewal = undefined;
+      if (generation !== this.generation || !['sharing', 'reconnecting'].includes(this.state)) return;
       void this.permission.renew!().then(() => {
-        if (generation === this.generation && this.state === 'sharing') this.scheduleRenewal(generation);
+        if (generation === this.generation && ['sharing', 'reconnecting'].includes(this.state)) this.scheduleRenewal(generation);
       }, async () => {
         if (generation !== this.generation) return;
         await this.stop();
@@ -117,10 +124,29 @@ export class ScreenShare {
 
   private captureEnded = () => { void this.stop(); };
   private disconnected = () => {
-    if (this.state === 'sharing' || this.state === 'requesting') void this.stop().then(() => this.report('The connection ended. Screen capture has stopped.'));
+    if (['sharing', 'requesting', 'reconnecting'].includes(this.state)) void this.stop().then(() => this.report('The connection ended. Screen capture has stopped.'));
   };
   private unpublished = (publication: LocalTrackPublication) => {
-    if (publication.source === Track.Source.ScreenShare && this.state === 'sharing') void this.stop().then(() => this.report('Screen sharing ended because publishing permission changed.'));
+    if (publication.source === Track.Source.ScreenShare && this.state === 'sharing' && this.room.state === ConnectionState.Connected) void this.stop().then(() => this.report('Screen sharing ended because publishing permission changed.'));
+  };
+  private reconnecting = () => {
+    if (this.state === 'sharing') this.change('reconnecting', 'Reconnecting. Your browser is still capturing this screen.');
+  };
+  private reconnected = () => {
+    if (this.state !== 'reconnecting') return;
+    const generation = this.generation;
+    void (async () => {
+      try {
+        if (this.stream?.getVideoTracks()[0]?.readyState !== 'live') throw new Error('Share again to select a screen.');
+        await this.permission.resume?.();
+        await this.waitForPermission();
+        if (generation === this.generation) this.change('sharing');
+      } catch {
+        if (generation !== this.generation) return;
+        await this.stop();
+        this.report('Screen sharing could not resume. Click Share again to select a screen.');
+      }
+    })();
   };
   private change(state: ScreenShareState, message?: string) { this.state = state; this.status({ state, message }); }
   private report(message: string, errorId?: string) { this.state = 'error'; this.status({ state: 'error', message, errorId }); }

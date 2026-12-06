@@ -173,7 +173,7 @@ it('stores failed removal for retry and cleans it up through the media worker', 
   const pending = await owner.query('SELECT identity FROM pulse.media_removals WHERE tenant_id=$1 AND identity=$2', [tenantId, event.participant.identity]);
   expect(pending.rowCount).toBe(1);
   removal.mockRestore();
-  await app.get(MediaWorker).runOnce();
+  await app.get(MediaWorker).runTenant(tenantId);
   expect((await owner.query('SELECT identity FROM pulse.media_removals WHERE tenant_id=$1 AND identity=$2', [tenantId, event.participant.identity])).rowCount).toBe(0);
 });
 

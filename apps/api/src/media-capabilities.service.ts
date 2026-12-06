@@ -38,6 +38,16 @@ export class MediaCapabilitiesService {
     });
   }
 
+  resumeScreen(authentication: SessionAuthentication, sessionId: string, connectionId: string, leaseId: string) {
+    return this.change(authentication, sessionId, connectionId, 'screen_resumed', async context => {
+      const connection = await this.ownedIn(context, authentication, connectionId);
+      await this.requireEligible(context, connection);
+      const lease = (await context.db.select().from(stageSlots).where(this.leaseWhere(connection.tenantId, connectionId)))[0];
+      if (!lease || lease.leaseId !== leaseId || !connection.screenRequested || lease.expiresAt <= context.now) throw new ApiError('SCREEN_LEASE_ENDED', 409, 'Your screen permission ended. Share again after the host allows it.');
+      await context.db.update(stageSlots).set({ expiresAt: new Date(context.now.getTime() + 20_000) }).where(this.leaseWhere(connection.tenantId, connectionId));
+    });
+  }
+
   stage(authentication: SessionAuthentication, sessionId: string, connectionId: string, enabled: boolean, manage = false) {
     if (manage) this.policy.require(authentication.principal, 'sessions.host');
     return this.change(authentication, sessionId, connectionId, 'stage', async context => {
@@ -70,13 +80,14 @@ export class MediaCapabilitiesService {
     });
   }
 
-  heartbeat(authentication: SessionAuthentication, sessionId: string, connectionId: string, leaseId: string) {
+  heartbeat(authentication: SessionAuthentication, sessionId: string, connectionId: string, leaseId: string, screen = false) {
     return this.database.tenant(authentication.principal.tenantId, async db => {
       const context = await this.contextIn(db, authentication.principal.tenantId, sessionId);
       const connection = await this.ownedIn(context, authentication, connectionId);
       await this.requireEligible(context, connection);
       const lease = (await db.select().from(stageSlots).where(this.leaseWhere(connection.tenantId, connectionId)))[0];
       if (!lease || lease.leaseId !== leaseId || lease.expiresAt <= context.now) throw new ApiError('STAGE_LEASE_EXPIRED', 409, 'Your publishing permission expired. Join the stage again.');
+      if (screen && !connection.screenRequested) throw new ApiError('SCREEN_LEASE_ENDED', 409, 'Your screen permission ended. Share again after the host allows it.');
       const expiresAt = new Date(context.now.getTime() + 20_000);
       await db.update(stageSlots).set({ expiresAt }).where(this.leaseWhere(connection.tenantId, connectionId));
       return { leaseId, expiresAt, serverTime: context.now };

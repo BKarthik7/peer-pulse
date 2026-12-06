@@ -129,7 +129,7 @@ it('fans committed changes across API pods without exposing another tenant with 
   const received: any[][] = [[], [], []];
   [local, remote, foreign].forEach((connection, index) => connection.socket.on('session.changed', event => received[index]!.push(event)));
   expect((await request(`sessions/${sessionId}/commands`, local.login, 'POST', { expectedRevision: 0, action: 'open_lobby' })).status).toBe(201);
-  await apps[0]!.get(OutboxWorker).runOnce();
+  await apps[0]!.get(OutboxWorker).runTenant(tenantId);
   await vi.waitFor(() => {
     expect(received[0]).toContainEqual(expect.objectContaining({ tenantId, revision: 1 }));
     expect(received[1]).toContainEqual(expect.objectContaining({ tenantId, revision: 1 }));
@@ -180,7 +180,7 @@ it('disconnects a remote socket after durable logout delivery', async () => {
   const ended: unknown[] = [];
   connection.socket.on('session.ended', message => ended.push(message));
   expect((await request('auth/session', connection.login, 'DELETE')).status).toBe(204);
-  await apps[0]!.get(OutboxWorker).runOnce();
+  await apps[0]!.get(OutboxWorker).runTenant(tenantId);
   await vi.waitFor(() => expect(connection.socket.connected).toBe(false));
   expect(ended).toContainEqual({ code: 'AUTH_CHANGED' });
 });
@@ -190,7 +190,7 @@ it('delivers repeated membership revisions and disconnects affected users on eve
   for (const version of [1, 2]) {
     const connection = await connect('peer', 1);
     expect((await request(`members/${users.peer}`, admin, 'PATCH', { active: false })).status).toBe(200);
-    await apps[0]!.get(OutboxWorker).runOnce();
+    await apps[0]!.get(OutboxWorker).runTenant(tenantId);
     await vi.waitFor(() => expect(connection.socket.connected).toBe(false));
     await owner.query('UPDATE pulse.memberships SET active=true WHERE tenant_id=$1 AND user_id=$2', [tenantId, users.peer]);
     const events = await owner.query("SELECT revision FROM pulse.event_outbox WHERE tenant_id=$1 AND aggregate_id=$2 AND event_type='auth.membership_changed' ORDER BY revision", [tenantId, users.peer]);
@@ -258,4 +258,65 @@ it('recovers a revision gap in the browser client and ignores repeated or older 
   } finally {
     client.close();
   }
+});
+
+it('recovers the browser live client after fanout interruption and fetches state missed while disconnected', async () => {
+  const login = await credentials('peer');
+  const revisions: number[] = [];
+  const states: string[] = [];
+  let unavailable: ReturnType<typeof vi.spyOn> | undefined;
+  const client = new LiveSessionClient({ url: urls[1]!, tenantId, sessionId, csrfToken: login.csrfToken, retryDelays: [50, 100, 250, 500, 1000] }, { snapshot: snapshot => revisions.push(snapshot.revision), connection: state => states.push(state) }, (url, options) => {
+    const socket = io(url, { ...options, extraHeaders: { origin: 'http://localhost:5173', cookie: login.cookie } });
+    sockets.push(socket);
+    return socket;
+  });
+  try {
+    client.connect();
+    await vi.waitFor(() => expect(revisions).toEqual([0]));
+    unavailable = vi.spyOn(apps[1]!.get(RealtimeBus), 'ready', 'get').mockReturnValue(false);
+    const id = await apps[1]!.get(RealtimeBus).subscriber.clientId();
+    await redis.clientKill({ filter: 'ID', id: Number(id) });
+    await vi.waitFor(() => expect(states).toContain('reconnecting'));
+    expect((await request(`sessions/${sessionId}/commands`, await credentials('teacher'), 'POST', { expectedRevision: 0, action: 'open_lobby' })).status).toBe(201);
+    await apps[0]!.get(OutboxWorker).runTenant(tenantId);
+    unavailable.mockRestore();
+    await vi.waitFor(() => expect(revisions).toContain(1), { timeout: 5000 });
+  } finally { client.close(); unavailable?.mockRestore(); }
+});
+
+it('bounds browser live retries when the server remains unavailable', async () => {
+  const unavailable = vi.spyOn(apps[0]!.get(RealtimeBus), 'ready', 'get').mockReturnValue(false);
+  const login = await credentials();
+  const errors: string[] = [];
+  const states: string[] = [];
+  const client = new LiveSessionClient({ url: urls[0]!, tenantId, sessionId, csrfToken: login.csrfToken, retryDelays: [10, 20] }, { snapshot: () => {}, connection: state => states.push(state), error: error => errors.push(error.code) }, (url, options) => {
+    const socket = io(url, { ...options, extraHeaders: { origin: 'http://localhost:5173', cookie: login.cookie } });
+    sockets.push(socket);
+    return socket;
+  });
+  try {
+    client.connect();
+    await vi.waitFor(() => expect(states).toContain('failed'));
+    expect(errors).toEqual(['DEPENDENCY_UNAVAILABLE', 'DEPENDENCY_UNAVAILABLE', 'DEPENDENCY_UNAVAILABLE']);
+    await new Promise(resolve => setTimeout(resolve, 75));
+    expect(errors).toHaveLength(3);
+  } finally { client.close(); unavailable.mockRestore(); }
+});
+
+it('ends an expired browser login instead of repeatedly attempting to reconnect', async () => {
+  const login = await credentials();
+  await owner.query("UPDATE pulse.login_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND id=$2", [tenantId, login.sessionId]);
+  const errors: string[] = [];
+  const ended: string[] = [];
+  const client = new LiveSessionClient({ url: urls[0]!, tenantId, sessionId, csrfToken: login.csrfToken, retryDelays: [10, 20] }, { snapshot: () => {}, error: error => errors.push(error.code), ended: code => ended.push(code) }, (url, options) => {
+    const socket = io(url, { ...options, extraHeaders: { origin: 'http://localhost:5173', cookie: login.cookie } });
+    sockets.push(socket);
+    return socket;
+  });
+  try {
+    client.connect();
+    await vi.waitFor(() => expect(ended).toEqual(['AUTH_REQUIRED']));
+    await new Promise(resolve => setTimeout(resolve, 75));
+    expect(errors).toEqual(['AUTH_REQUIRED']);
+  } finally { client.close(); }
 });

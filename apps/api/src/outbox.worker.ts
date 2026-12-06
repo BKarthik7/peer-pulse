@@ -20,23 +20,25 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async runOnce(): Promise<void> {
-    for (const tenantId of await this.repository.tenantIds()) {
-      await withLogContext({ ...createLogContext(), tenantId }, async () => {
-        await this.meetings.advanceDue(tenantId);
-        const events = await this.repository.claim(tenantId);
-        const results = await Promise.allSettled(events.map(event => withLogContext({ ...createLogContext(), tenantId, ...(event.traceId ? { traceId: event.traceId } : {}) }, async () => {
-          try {
-            await this.publisher.publish(event);
-            await this.repository.acknowledge(event);
-          } catch (error) {
-            const reference = this.logger.failure(error, { eventId: event.id, attempt: event.attempts, operation: 'outbox.deliver' });
-            await this.repository.retry(event, reference.fingerprint);
-          }
-        })));
-        const failures = results.filter(result => result.status === 'rejected');
-        if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Outbox delivery persistence failed');
-      });
-    }
+    for (const tenantId of await this.repository.tenantIds()) await this.runTenant(tenantId);
+  }
+
+  async runTenant(tenantId: string): Promise<void> {
+    await withLogContext({ ...createLogContext(), tenantId }, async () => {
+      await this.meetings.advanceDue(tenantId);
+      const events = await this.repository.claim(tenantId);
+      const results = await Promise.allSettled(events.map(event => withLogContext({ ...createLogContext(), tenantId, ...(event.traceId ? { traceId: event.traceId } : {}) }, async () => {
+        try {
+          await this.publisher.publish(event);
+          await this.repository.acknowledge(event);
+        } catch (error) {
+          const reference = this.logger.failure(error, { eventId: event.id, attempt: event.attempts, operation: 'outbox.deliver' });
+          await this.repository.retry(event, reference.fingerprint);
+        }
+      })));
+      const failures = results.filter(result => result.status === 'rejected');
+      if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Outbox delivery persistence failed');
+    });
   }
 
   async onModuleDestroy(): Promise<void> {

@@ -1,22 +1,32 @@
-import { Room } from 'livekit-client';
 import { ScreenShare } from '../../apps/web/src/screen-share';
 import { ScreenPermissionApi } from '../../apps/web/src/screen-permission-api';
 import { RemoteScreen } from '../../apps/web/src/remote-screen';
+import { MediaRoomSession } from '../../apps/web/src/media-room-session';
 
 async function join() {
   const parameters = new URLSearchParams(location.search);
-  const base = `/api/tenants/${parameters.get('tenantId')}`;
-  const sessionId = parameters.get('sessionId');
-  const authentication = await fetch(`${base}/auth/session`);
-  if (!authentication.ok) throw new Error('Sign in to this institution first.');
-  const { csrfToken } = await authentication.json();
-  const connectionId = crypto.randomUUID();
+  const tenantId = parameters.get('tenantId')!;
+  const base = `/api/tenants/${tenantId}`;
+  const sessionId = parameters.get('sessionId')!;
+  let ready!: () => void;
+  let failed!: (error: Error) => void;
+  const connected = new Promise<void>((resolve, reject) => { ready = resolve; failed = reject; });
+  const client = new MediaRoomSession({ tenantId, sessionId, retryDelays: [100, 200, 500, 1000, 2000], roomOptions: { adaptiveStream: false, dynacast: false } }, value => {
+    document.body.dataset.media = value.state;
+    if (value.state === 'connected') ready();
+    if (value.state === 'access-ended' || value.state === 'failed') {
+      const message = (value.message ?? value.state) + (value.errorId ? ` Reference: ${value.errorId}` : '');
+      document.querySelector('#status')!.textContent = message;
+      failed(new Error(message));
+    }
+  });
+  Object.assign(window, { mediaClient: client });
+  await client.join();
+  await connected;
+  const connectionId = client.connectionId;
   const endpoint = `${base}/sessions/${sessionId}/media`;
-  const response = await fetch(`${endpoint}/access`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrfToken }, body: JSON.stringify({ connectionId }) });
-  if (!response.ok) throw new Error((await response.json()).error.message);
-  const access = await response.json();
-  const room = new Room({ adaptiveStream: false, dynacast: false });
-  const screen = new ScreenShare(room, new ScreenPermissionApi(`${endpoint}/${connectionId}/screen`, () => csrfToken), value => {
+  const room = client.room;
+  const screen = new ScreenShare(room, new ScreenPermissionApi(`${endpoint}/${connectionId}/screen`, () => client.csrfToken), value => {
     document.body.dataset.state = value.state;
     document.querySelector('#status')!.textContent = (value.message ?? value.state) + (value.errorId ? ` Reference: ${value.errorId}` : '');
   });
@@ -24,8 +34,8 @@ async function join() {
   document.querySelector<HTMLButtonElement>('#share')!.onclick = () => { void screen.start({ preferCurrentTab: true }); };
   document.querySelector<HTMLButtonElement>('#stop')!.onclick = () => { void screen.stop(); };
   document.querySelector<HTMLButtonElement>('#play')!.onclick = () => { void remote.resume(); };
-  Object.assign(window, { fixture: { room, screen, remote, connectionId } });
-  await room.connect(access.serverUrl, access.token);
+  document.querySelector<HTMLButtonElement>('#reconnect')!.onclick = () => { void client.join(); };
+  Object.assign(window, { fixture: { room, screen, remote, connectionId, client } });
   document.body.dataset.ready = 'true';
   document.body.dataset.state = 'idle';
 }
