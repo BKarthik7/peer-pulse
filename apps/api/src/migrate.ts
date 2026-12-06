@@ -36,6 +36,7 @@ export class MigrationRunner {
           throw error;
         }
       }
+      await client.query('GRANT SELECT ON public.peer_pulse_migrations TO peerpulse_app');
       if (runtimeRole) await client.query(`GRANT peerpulse_app TO "${runtimeRole}"`);
     } finally {
       try {
