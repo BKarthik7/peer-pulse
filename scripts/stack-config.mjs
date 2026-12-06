@@ -182,9 +182,11 @@ const livekit = {
     // Gathering container-loopback candidates as well rewrites distinct sockets to
     // the same advertised address, allowing ICE to select an unreachable socket.
     enable_loopback_candidate: false,
+    // The embedded TURN server reaches the SFU through its actual local address.
+    advertise_internal_ip: true,
     stun_servers: ['127.0.0.1:3478'],
   },
-  turn: { enabled: true, udp_port: 3478, domain: 'localhost' },
+  turn: { enabled: true, udp_port: 3478, domain: 'localhost', allow_restricted_peer_cidrs: ['__PEERPULSE_MEDIA_LOCAL_IP__/32'] },
   webhook: { api_key: state.livekitKey, urls: ['http://api:3001/api/media/webhook'] },
   logging: { level: 'warn' },
 };
