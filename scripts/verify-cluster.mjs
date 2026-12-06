@@ -27,7 +27,8 @@ try {
         { capture: true },
       ),
     ).items;
-  const web = (await pods('web'))[0].metadata.name;
+  const webPods = await pods('web');
+  const web = webPods[0].metadata.name;
   const api = await pods('api');
   assert.equal(api.length, 2, 'The installation must run two stateless API replicas');
   for (const pod of api) {
@@ -48,11 +49,11 @@ try {
       'API pods must never receive migration credentials',
     );
   }
-  await kubectl([
+  for (const pod of webPods) await kubectl([
     'exec',
     '-n',
     settings.namespace,
-    web,
+    pod.metadata.name,
     '--',
     'wget',
     '-q',
@@ -226,6 +227,25 @@ try {
         '--prefix',
         '--tail=60',
         '--max-log-requests=20',
+      ]);
+      await deployment.kubectl([
+        'logs',
+        '-n',
+        deployment.settings.namespace,
+        '-l',
+        `peer-pulse.io/gateway=${deployment.settings.release}`,
+        '--all-containers',
+        '--prefix',
+        '--tail=100',
+        '--max-log-requests=5',
+      ]);
+      await deployment.kubectl([
+        'get',
+        'gateway,httproute,endpointslices',
+        '-n',
+        deployment.settings.namespace,
+        '-o',
+        'yaml',
       ]);
       await deployment.kubectl([
         'get',
