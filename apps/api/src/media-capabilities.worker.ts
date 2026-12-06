@@ -2,24 +2,24 @@ import { Inject, Injectable, type OnApplicationBootstrap, type OnModuleDestroy }
 import { StructuredLogger, createLogContext, withLogContext } from '@peer-pulse/logging';
 import { AppConfiguration } from './configuration.js';
 import { OutboxRepository } from './outbox.repository.js';
-import { ScreenShareService } from './screen-share.service.js';
+import { MediaCapabilitiesService } from './media-capabilities.service.js';
 
 @Injectable()
-export class ScreenShareWorker implements OnApplicationBootstrap, OnModuleDestroy {
+export class MediaCapabilitiesWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private timer?: ReturnType<typeof setTimeout>;
   private running?: Promise<void>;
   private stopped = false;
-  constructor(@Inject(AppConfiguration) private readonly config: AppConfiguration, @Inject(OutboxRepository) private readonly registry: OutboxRepository, @Inject(ScreenShareService) private readonly screen: ScreenShareService, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
+  constructor(@Inject(AppConfiguration) private readonly config: AppConfiguration, @Inject(OutboxRepository) private readonly registry: OutboxRepository, @Inject(MediaCapabilitiesService) private readonly capabilities: MediaCapabilitiesService, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
   onApplicationBootstrap() { if (this.config.outboxWorkerEnabled) this.schedule(); }
   async runOnce() {
     for (const tenantId of await this.registry.tenantIds()) await withLogContext({ ...createLogContext(), tenantId }, async () => {
-      try { await this.screen.reconcileTenant(tenantId); }
-      catch (error) { this.logger.failure(error, { operation: 'screen.reconcile' }); }
+      try { await this.capabilities.reconcileTenant(tenantId); }
+      catch (error) { this.logger.failure(error, { operation: 'media.capabilities.reconcile' }); }
     });
   }
   private schedule() {
     this.timer = setTimeout(() => {
-      this.running = this.runOnce().catch(error => { this.logger.failure(error, { operation: 'screen.poll' }); }).finally(() => { if (!this.stopped) this.schedule(); });
+      this.running = this.runOnce().catch(error => { this.logger.failure(error, { operation: 'media.capabilities.poll' }); }).finally(() => { if (!this.stopped) this.schedule(); });
     }, 5000);
     this.timer.unref();
   }

@@ -16,7 +16,7 @@ import { MeetingModule } from './meeting.controller.js';
 import { WorkerModule } from './outbox.worker.js';
 import { RealtimeModule } from './realtime.gateway.js';
 import { MediaModule } from './media.controller.js';
-import { ScreenShareModule } from './screen-share.controller.js';
+import { MediaCapabilitiesModule } from './media-capabilities.controller.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -28,7 +28,7 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule, RosterModule, ProjectModule, MeetingModule, WorkerModule, RealtimeModule, MediaModule, ScreenShareModule],
+  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule, RosterModule, ProjectModule, MeetingModule, WorkerModule, RealtimeModule, MediaModule, MediaCapabilitiesModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
