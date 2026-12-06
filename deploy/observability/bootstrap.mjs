@@ -76,7 +76,7 @@ export class ObservabilityBootstrap {
         delete: { min_age: '7d', actions: { delete: {} } },
       } } });
       const keyword = { type: 'keyword', ignore_above: 256 };
-      const properties = Object.fromEntries(['service', 'level', 'event', 'method', 'route', 'traceId', 'spanId', 'parentSpanId', 'operationId', 'tenantId', 'connectionId', 'actorHash', 'errorId', 'fingerprint', 'code', 'errorType', 'operation', 'dependency', 'name'].map(key => [key, keyword]));
+      const properties = Object.fromEntries(['service', 'level', 'event', 'method', 'route', 'traceId', 'spanId', 'parentSpanId', 'operationId', 'tenantId', 'connectionId', 'actorHash', 'errorId', 'fingerprint', 'code', 'errorType', 'operation', 'dependency', 'context', 'upstreamStatus', 'upstreamConnectSeconds', 'upstreamResponseSeconds', 'name'].map(key => [key, keyword]));
       Object.assign(properties, { '@timestamp': { type: 'date' }, statusCode: { type: 'integer' }, durationMs: { type: 'double' }, durationSeconds: { type: 'double' }, attempt: { type: 'long' }, affectedRows: { type: 'long' } });
       await this.update(es, `/_index_template/${prefix}`, {
         index_patterns: [`${prefix}-*`], priority: 200,

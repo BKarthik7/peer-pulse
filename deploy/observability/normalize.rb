@@ -3,7 +3,7 @@ def register(_params)
   require 'json'
   require 'time'
   @services = %w[peer-pulse-api peer-pulse-web peer-pulse-media-proxy peer-pulse-gateway peer-pulse-bootstrap]
-  @strings = %w[level event method route errorType operation dependency]
+  @strings = %w[level event method route errorType operation dependency context upstreamStatus upstreamConnectSeconds upstreamResponseSeconds]
   @numbers = %w[statusCode durationMs durationSeconds attempt affectedRows]
   @identifiers = {
     'traceId' => /\A[a-f0-9]{32}\z/, 'spanId' => /\A[a-f0-9]{16}\z/,
