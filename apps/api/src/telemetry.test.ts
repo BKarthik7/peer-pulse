@@ -75,7 +75,7 @@ it('exports OTLP JSON and serves protected metrics through real API requests', a
     expect(await scrape.text()).toContain('route="/api/ready",status_class="2xx"} 1');
     await app.get(TelemetryService).flush();
     expect(received.length).toBeGreaterThan(0);
-    expect(received.every(entry => entry.path === '/v1/traces' && entry.authorization === `Bearer ${'t'.repeat(43)}`)).toBe(true);
+    expect(received.every(entry => entry.path === '/v1/traces' && entry.authorization === `Basic ${Buffer.from(`pulse:${'t'.repeat(43)}`).toString('base64')}`)).toBe(true);
     const payload = received.map(entry => entry.body).join('');
     expect(payload).toContain(traceId);
     expect(payload).toContain('GET /api/ready');

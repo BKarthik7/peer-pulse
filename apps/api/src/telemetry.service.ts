@@ -26,7 +26,7 @@ export class TelemetryService {
     const processors = processor ? [processor] : options.endpoint ? [new BatchSpanProcessor({
       exporter: new OTLPTraceExporter({
         url: options.endpoint,
-        headers: options.secret ? { Authorization: `Bearer ${options.secret}` } : {},
+        headers: options.secret ? { Authorization: `Basic ${Buffer.from(`pulse:${options.secret}`).toString('base64')}` } : {},
         timeoutMillis: 2000,
         concurrencyLimit: 1,
       }),
