@@ -309,6 +309,42 @@ it('connects a real browser to self-hosted LiveKit, receives its signed join web
   } finally { await page.close(); }
 }, 30_000);
 
+it('removes a revoked live participant after a lost join webhook without disturbing another tenant', async () => {
+  const credentials = await login();
+  const foreignCredentials = await login('peer', otherTenantId);
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  const pages = [await browser.newPage(), await browser.newPage()];
+  try {
+    const access = await grant(credentials);
+    const foreignResponse = await requestAccess(foreignCredentials, randomUUID(), otherTenantId);
+    expect(foreignResponse.status).toBe(201);
+    const foreign = await foreignResponse.json();
+    for (const [index, value] of [access, foreign].entries()) {
+      await pages[index]!.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+      await pages[index]!.evaluate(async value => {
+        const room = new (window as any).LivekitClient.Room();
+        (window as any).mediaRoom = room;
+        await room.connect(value.serverUrl, value.token);
+      }, value);
+    }
+    await vi.waitFor(() => {
+      const joined = dropped.mock.calls.map(([body]) => JSON.parse(body.toString())).filter(event => event.event === 'participant_joined');
+      expect(joined.some(event => event.participant?.identity === access.participantIdentity)).toBe(true);
+      expect(joined.some(event => event.participant?.identity === foreign.participantIdentity)).toBe(true);
+    }, { timeout: 10_000 });
+    await owner.query("UPDATE pulse.media_connections SET issued_at=now()-interval '2 minutes' WHERE id=ANY($1)", [[access.connectionId, foreign.connectionId]]);
+    const records = await owner.query('SELECT connected FROM pulse.media_connections WHERE id=ANY($1)', [[access.connectionId, foreign.connectionId]]);
+    expect(records.rows.every(record => record.connected === false)).toBe(true);
+    await app.get(LoginSessionService).logout(tenantId, credentials.token, credentials.csrfToken, 'http://localhost:5173');
+    await app.get(MediaService).reconcileTenant(tenantId);
+    await vi.waitFor(async () => expect(await pages[0]!.evaluate(() => (window as any).mediaRoom.state)).toBe('disconnected'), { timeout: 10_000 });
+    expect(await pages[1]!.evaluate(() => (window as any).mediaRoom.state)).toBe('connected');
+  } finally {
+    dropped.mockRestore();
+    await Promise.all(pages.map(page => page.close()));
+  }
+}, 30_000);
+
 it('establishes a real browser media transport using only the self-hosted TURN relay', async () => {
   const access = await grant();
   const page = await browser.newPage();
