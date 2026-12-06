@@ -30,7 +30,8 @@ it('provisions stable private cluster secrets while keeping owner credentials ou
   const media = JSON.parse(find('livekit')['livekit.json']);
   expect(media.rtc).toMatchObject({ tcp_port: 30881, udp_port: 30882, enable_loopback_candidate: false, advertise_internal_ip: true });
   expect(media.turn.tls_port).toBe(30549);
-  expect(media.turn.domain).toBe('turn.localhost');
+  expect(media.turn.domain).toBe('127.0.0.1');
+  expect(spawnSync('openssl', ['verify', '-CAfile', join(base, 'ca.crt'), '-verify_ip', '127.0.0.1', join(base, 'tls.crt')], { stdio: 'ignore' }).status).toBe(0);
   expect(spawnSync('openssl', ['verify', '-CAfile', join(base, 'ca.crt'), '-verify_hostname', 'turn.localhost', join(base, 'tls.crt')], { stdio: 'ignore' }).status).toBe(0);
   expect(media.turn.allow_restricted_peer_cidrs).toEqual(['__PEERPULSE_MEDIA_LOCAL_IP__/32']);
   const seed = JSON.parse(find('seed')['seed.json']);

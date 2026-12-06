@@ -100,7 +100,9 @@ export function secretManifests(state, settings, files, certificate, privateKey)
     stun_servers: [`127.0.0.1:${settings.turnUdpPort}`],
   });
   Object.assign(media.turn, {
-    domain: 'turn.localhost',
+    // The Kind profile is IPv4. An IP URI also prevents an IPv6 relay allocation
+    // from a dual-stack localhost DNS result; the leaf certificate has this IP SAN.
+    domain: '127.0.0.1',
     udp_port: settings.turnUdpPort,
     tls_port: settings.turnTlsPort,
     cert_file: '/etc/turn/tls.crt',

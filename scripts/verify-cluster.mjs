@@ -124,7 +124,7 @@ try {
   const turnCa = await readFile('.local/kubernetes/ca.crt');
   await new Promise((accept, reject) => {
     const connection = connectTls(
-      { host: '127.0.0.1', port: 443, servername: 'turn.localhost', ca: turnCa },
+      { host: '127.0.0.1', port: 443, ca: turnCa },
       () => {
         connection.end();
         accept();
