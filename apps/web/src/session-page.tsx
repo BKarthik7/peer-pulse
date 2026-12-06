@@ -120,14 +120,13 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
             throw error;
           current = await api.get<MeetingSnapshotView>(`sessions/${snapshot.id}`);
           apply(current);
-          // Media-only revision changes can be retried; changed meeting phases need review.
-          if (
-            attempt > 0 ||
-            current.status !== snapshot.status ||
-            current.rounds.find((round) => round.id === roundId)?.status !==
+          // Non-phase revisions can be retried; changed meeting phases need review.
+          const phasesUnchanged = roundId
+            ? current.rounds.find((round) => round.id === roundId)?.status ===
               snapshot.rounds.find((round) => round.id === roundId)?.status
-          )
-            throw error;
+            : JSON.stringify(current.rounds.map((round) => [round.id, round.status])) ===
+              JSON.stringify(snapshot.rounds.map((round) => [round.id, round.status]));
+          if (attempt > 0 || current.status !== snapshot.status || !phasesUnchanged) throw error;
         }
       }
     });
