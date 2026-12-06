@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { chromium, type Browser } from '@playwright/test';
 import { AccessToken } from 'livekit-server-sdk';
-import { jwtVerify } from 'jose';
+import { jwtVerify, SignJWT } from 'jose';
 import type { INestApplication } from '@nestjs/common';
 import type { TenantRole } from '@peer-pulse/contracts';
 import { createApplication } from './application.js';
@@ -28,6 +28,7 @@ type User = keyof typeof users;
 const roleOf = (user: User): TenantRole => user === 'unassigned' ? 'teacher' : user === 'outsider' ? 'peer' : user;
 const apiKey = 'test-' + randomUUID();
 const apiSecret = randomBytes(40).toString('base64url');
+const gatewaySecret = randomBytes(36).toString('base64url');
 let owner: Pool;
 let app: INestApplication;
 let browser: Browser;
@@ -54,6 +55,7 @@ beforeAll(async () => {
   vi.stubEnv('LIVEKIT_PUBLIC_URL', `ws://127.0.0.1:${port}`);
   vi.stubEnv('LIVEKIT_API_KEY', apiKey);
   vi.stubEnv('LIVEKIT_API_SECRET', apiSecret);
+  vi.stubEnv('MEDIA_GATEWAY_SECRET', gatewaySecret);
   app = await createApplication(true);
   await app.listen(0, '127.0.0.1');
   apiUrl = await app.getUrl();
@@ -91,6 +93,88 @@ async function grant(credentials?: Awaited<ReturnType<typeof login>>) {
 function eventFor(connectionId: string, type = 'participant_joined', override: Record<string, unknown> = {}) {
   return { id: randomUUID(), event: type, createdAt: Math.floor(Date.now() / 1000), room: { name: mediaRoomName(tenantId, sessionId), sid: 'RM_fixture' }, participant: { identity: mediaIdentity(connectionId), sid: 'PA_fixture_' + connectionId }, ...override };
 }
+
+async function handshake(token: string, credentials: Awaited<ReturnType<typeof login>>, overrides: Record<string, string | undefined> = {}) {
+  const headers = Object.fromEntries(Object.entries({
+    'x-media-gateway-secret': gatewaySecret, 'x-media-token': token,
+    cookie: credentials.cookie, 'x-media-origin': 'http://localhost:5173',
+    'x-media-path': '/media/rtc', 'x-media-upgrade': 'websocket', ...overrides,
+  }).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  return fetch(`${apiUrl}/internal/media/authorize`, { headers });
+}
+
+async function signedGrant(connectionId: string, video: Record<string, unknown> = {}, claims: Record<string, unknown> = {}, algorithm = 'HS256') {
+  return new SignJWT({ iss: apiKey, sub: mediaIdentity(connectionId), exp: Math.floor(Date.now() / 1000) + 60, video: { room: mediaRoomName(tenantId, sessionId), roomJoin: true, canSubscribe: true, canPublish: false, canPublishData: false, canUpdateOwnMetadata: false, canPublishSources: [], ...video }, ...claims }).setProtectedHeader({ alg: algorithm }).sign(new TextEncoder().encode(apiSecret));
+}
+
+it('gates signaling with a private secret, strict origin and the exact login cookie bound to the grant', async () => {
+  const credentials = await login();
+  const access = await grant(credentials);
+  expect((await handshake(access.token, credentials)).status).toBe(204);
+  expect((await handshake(access.token, credentials, { 'x-media-path': '/media/rtc/validate', 'x-media-upgrade': undefined, 'x-media-origin': undefined })).status).toBe(204);
+  for (const override of [
+    { 'x-media-gateway-secret': undefined }, { 'x-media-gateway-secret': 'wrong' },
+    { cookie: undefined }, { 'x-media-origin': 'https://attacker.test' },
+    { 'x-media-origin': undefined }, { 'x-media-path': '/twirp/livekit.RoomService/DeleteRoom' },
+    { 'x-media-upgrade': undefined },
+  ]) expect((await handshake(access.token, credentials, override)).status).toBe(403);
+  expect((await handshake(access.token, await login())).status).toBe(403);
+  expect((await handshake(access.token, await login('teacher'))).status).toBe(403);
+  expect((await handshake(access.token, credentials, { 'x-media-token': access.token + 'x' })).status).toBe(403);
+});
+
+it('rejects cached media grants immediately after logout, role changes, class removal and tenant disablement', async () => {
+  const credentials = await login();
+  const access = await grant(credentials);
+  const checks = [
+    ["UPDATE pulse.login_sessions SET revoked_at=now() WHERE tenant_id=$1 AND id=$2", "UPDATE pulse.login_sessions SET revoked_at=null WHERE tenant_id=$1 AND id=$2", [tenantId, credentials.sessionId]],
+    ["UPDATE pulse.memberships SET authorization_version=authorization_version+1 WHERE tenant_id=$1 AND user_id=$2", "UPDATE pulse.memberships SET authorization_version=authorization_version-1 WHERE tenant_id=$1 AND user_id=$2", [tenantId, users.peer]],
+    ["DELETE FROM pulse.class_enrollments WHERE tenant_id=$1 AND class_id=$2 AND user_id=$3", "INSERT INTO pulse.class_enrollments(tenant_id,class_id,user_id) VALUES($1,$2,$3)", [tenantId, classId, users.peer]],
+    ["UPDATE pulse.tenants SET enabled=false WHERE id=$1", "UPDATE pulse.tenants SET enabled=true WHERE id=$1", [tenantId]],
+    ["UPDATE pulse.meeting_sessions SET status='closed',closed_at=now() WHERE tenant_id=$1 AND id=$2", "UPDATE pulse.meeting_sessions SET status='lobby',closed_at=null WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]],
+  ] as const;
+  for (const [change, restore, parameters] of checks) {
+    await owner.query(change, [...parameters]);
+    try { expect((await handshake(access.token, credentials)).status).toBe(403); }
+    finally { await owner.query(restore, [...parameters]); }
+    expect((await handshake(access.token, credentials)).status).toBe(204);
+  }
+});
+
+it('rejects permissive or privileged JWT claims, wrong rooms, expired tokens and unapproved algorithms', async () => {
+  const credentials = await login();
+  const access = await grant(credentials);
+  for (const video of [
+    { canPublish: true }, { canPublishData: true }, { canSubscribe: undefined },
+    { roomAdmin: true }, { roomCreate: true }, { agent: true }, { destinationRoom: 'other' },
+    { canPublishSources: ['camera'] }, { canUpdateOwnMetadata: true },
+    { room: mediaRoomName(otherTenantId, sessionId) },
+  ]) expect((await handshake(await signedGrant(access.connectionId, video), credentials)).status).toBe(403);
+  for (const claims of [{ exp: undefined }, { exp: 1 }, { iss: 'other' }, { sip: { admin: true } }, { roomConfig: {} }]) expect((await handshake(await signedGrant(access.connectionId, {}, claims), credentials)).status).toBe(403);
+  expect((await handshake(await signedGrant(access.connectionId, {}, {}, 'HS512'), credentials)).status).toBe(403);
+});
+
+it('checks cached refreshed publisher sources against current screen ownership and lease expiry', async () => {
+  const credentials = await login('teacher');
+  const access = await grant(credentials);
+  await owner.query("UPDATE pulse.meeting_sessions SET status='live' WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]);
+  await owner.query('INSERT INTO pulse.stage_slots(tenant_id,session_id,slot,connection_id,expires_at,camera_requested,granted_by) VALUES($1,$2,1,$3,now()+interval \'20 seconds\',true,$4)', [tenantId, sessionId, access.connectionId, users.admin]);
+  await owner.query('UPDATE pulse.media_connections SET screen_requested=true WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId]);
+  const camera = await signedGrant(access.connectionId, { canPublish: true, canPublishSources: ['camera', 'microphone'] });
+  const screen = await signedGrant(access.connectionId, { canPublish: true, canPublishSources: ['camera', 'microphone', 'screen_share', 'screen_share_audio'] });
+  try {
+    expect((await handshake(screen, credentials)).status).toBe(204);
+    await owner.query('UPDATE pulse.media_connections SET screen_requested=false WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId]);
+    expect((await handshake(screen, credentials)).status).toBe(403);
+    expect((await handshake(camera, credentials)).status).toBe(204);
+    await owner.query("UPDATE pulse.stage_slots SET expires_at=now()-interval '1 second' WHERE tenant_id=$1 AND connection_id=$2", [tenantId, access.connectionId]);
+    expect((await handshake(camera, credentials)).status).toBe(403);
+    expect((await handshake(access.token, credentials)).status).toBe(204);
+  } finally {
+    await owner.query('DELETE FROM pulse.stage_slots WHERE tenant_id=$1 AND connection_id=$2', [tenantId, access.connectionId]);
+    await owner.query("UPDATE pulse.meeting_sessions SET status='lobby' WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]);
+  }
+});
 
 async function sendEvent(event: ReturnType<typeof eventFor>, bodyOverride?: string, signed = true) {
   const original = JSON.stringify(event);
