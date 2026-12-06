@@ -1,0 +1,42 @@
+{{- $root := . -}}
+{{- range $phase := list "storage" "dashboards" }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pulse-observability-{{ $phase }}-{{ $root.Release.Revision }}
+spec:
+  ttlSecondsAfterFinished: 86400
+  activeDeadlineSeconds: 900
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: operator }
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: configure
+          image: {{ $root.Values.images.operator | quote }}
+          workingDir: /workspace
+          command: [node, /workspace/bootstrap.mjs]
+          {{- if eq $phase "storage" }}
+          args: [--storage-only]
+          {{- end }}
+          envFrom: [{ secretRef: { name: {{ $root.Values.secrets.operator }} } }]
+          env: [{ name: OBSERVABILITY_CA_FILE, value: /run/ca/ca.crt }]
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          volumeMounts:
+            - { name: configuration, mountPath: /workspace, readOnly: true }
+            - { name: ca, mountPath: /run/ca, readOnly: true }
+      volumes:
+        - name: configuration
+          configMap:
+            name: pulse-observability-configuration
+            items: [{ key: bootstrap.mjs, path: bootstrap.mjs }, { key: dashboard.mjs, path: dashboard.mjs }]
+        - { name: ca, secret: { secretName: {{ $root.Values.secrets.ca }}, defaultMode: 0440 } }
+{{- end }}
