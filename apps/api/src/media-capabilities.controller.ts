@@ -27,6 +27,13 @@ export class MediaCapabilitiesController {
     return this.capabilities.stage(request.authentication, sessionId, connectionId, enabled);
   }
 
+  @Post(':connectionId/screen/resume')
+  resume(@Req() request: AuthenticatedRequest, @Param() params: unknown, @Body() input: unknown) {
+    const { sessionId, connectionId } = parseInput(z.object({ sessionId: uuidSchema, connectionId: uuidSchema }), params);
+    const { leaseId } = parseInput(z.object({ leaseId: uuidSchema }).strict(), input);
+    return this.capabilities.resumeScreen(request.authentication, sessionId, connectionId, leaseId);
+  }
+
   @Post('stage/:connectionId')
   @RequirePermission('sessions.host')
   manage(@Req() request: AuthenticatedRequest, @Param() params: unknown, @Body() input: unknown) {
@@ -45,8 +52,8 @@ export class MediaCapabilitiesController {
   @Post(':connectionId/heartbeat')
   heartbeat(@Req() request: AuthenticatedRequest, @Param() params: unknown, @Body() input: unknown) {
     const { sessionId, connectionId } = parseInput(z.object({ sessionId: uuidSchema, connectionId: uuidSchema }), params);
-    const { leaseId } = parseInput(z.object({ leaseId: uuidSchema }).strict(), input);
-    return this.capabilities.heartbeat(request.authentication, sessionId, connectionId, leaseId);
+    const { leaseId, screen } = parseInput(z.object({ leaseId: uuidSchema, screen: z.boolean().default(false) }).strict(), input);
+    return this.capabilities.heartbeat(request.authentication, sessionId, connectionId, leaseId, screen);
   }
 
   @Get('state')
