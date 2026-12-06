@@ -89,7 +89,8 @@ services:
     depends_on: { elasticsearch: { condition: service_healthy } }
 
   logstash:
-    image: docker.elastic.co/logstash/logstash:9.5.7@sha256:f5a6622629188d48b9e45ddc659384b35e097931ca2ea09df4394508ba900c21
+    image: peer-pulse-logstash:local
+    build: { context: ., dockerfile: deploy/Dockerfile.logstash }
     user: "1000:0"
     environment:
       LS_JAVA_OPTS: -Xms256m -Xmx256m -XX:MaxDirectMemorySize=128m
@@ -121,7 +122,7 @@ services:
       KIBANA_ENCRYPTION_KEY: ${KIBANA_ENCRYPTION_KEY}
       KIBANA_SECURITY_KEY: ${KIBANA_SECURITY_KEY}
       KIBANA_REPORTING_KEY: ${KIBANA_REPORTING_KEY}
-      NODE_OPTIONS: --max-old-space-size=512
+      NODE_OPTIONS: --max-old-space-size=1536
     volumes:
       - ./deploy/observability/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
       - kibana-tls:/run/tls:ro
@@ -135,7 +136,7 @@ services:
       retries: 60
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 1g
+    mem_limit: 2g
     restart: unless-stopped
     logging: *operational-logs
 
