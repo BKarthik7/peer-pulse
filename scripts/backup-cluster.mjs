@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -55,11 +55,16 @@ export async function backupCluster({ settings, kubeconfig, context }) {
       completed,
       pipeline(child.stdout, createWriteStream(path, { flags: 'wx', mode: 0o600 })),
     ]);
-    const contents = await readFile(path);
-    if (!contents.length) throw new Error('A database backup was empty');
+    let bytes = 0;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path)) {
+      bytes += chunk.length;
+      hash.update(chunk);
+    }
+    if (!bytes) throw new Error('A database backup was empty');
     files[name] = {
-      bytes: contents.length,
-      sha256: createHash('sha256').update(contents).digest('hex'),
+      bytes,
+      sha256: hash.digest('hex'),
     };
   }
   const manifest = {
