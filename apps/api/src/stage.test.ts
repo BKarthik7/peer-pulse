@@ -84,7 +84,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await owner.query('DELETE FROM pulse.stage_slots WHERE tenant_id=$1', [tenantId]);
   await owner.query('UPDATE pulse.media_connections SET screen_requested=false WHERE tenant_id=$1', [tenantId]);
-  await apps[0]!.get(MediaCapabilitiesWorker).runOnce();
+  await apps[0]!.get(MediaCapabilitiesWorker).runTenant(tenantId);
 });
 
 afterAll(async () => {
@@ -151,7 +151,7 @@ it('renews a bound lease without revision noise and revokes expired leases befor
   expect((await request(`${connectionId}/heartbeat`, teacher, { leaseId: initial.leaseId })).status).toBe(201);
   expect((await (await request('state')).json()).revision).toBe(initial.revision);
   await owner.query("UPDATE pulse.stage_slots SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1", [tenantId]);
-  await apps[1]!.get(MediaCapabilitiesWorker).runOnce();
+  await apps[1]!.get(MediaCapabilitiesWorker).runTenant(tenantId);
   expect((await participants()).find(participant => participant.identity === mediaIdentity(connectionId))!.permission?.canPublish).toBe(false);
   expect((await request(`${connectionId}/heartbeat`, teacher, { leaseId: initial.leaseId })).status).toBe(409);
   const fresh = await stage(0);
@@ -187,16 +187,27 @@ it('reconciles permissions left in the SFU when an audit failure rolls back the 
     await owner.query('DROP FUNCTION pulse.reject_stage_audit_fixture()');
   }
   expect((await participants()).filter(participant => participant.permission?.canPublish)).toHaveLength(2);
-  await apps[1]!.get(MediaCapabilitiesWorker).runOnce();
+  await apps[1]!.get(MediaCapabilitiesWorker).runTenant(tenantId);
   expect((await participants()).filter(participant => participant.permission?.canPublish)).toHaveLength(1);
   const state = await (await request('state')).json();
   expect(state.participants.map((participant: { connectionId: string }) => participant.connectionId)).toEqual([connectionIds[0]]);
 });
 
+it('rejects screen resume after host withdrawal while keeping the camera lease valid', async () => {
+  await stage(0);
+  const screen = await (await request(`${connectionIds[0]}/screen`, teacher, { enabled: true })).json();
+  expect((await request('screen-owner', teacher, { connectionId: null })).status).toBe(201);
+  expect((await request(`${connectionIds[0]}/screen/resume`, teacher, { leaseId: screen.leaseId })).status).toBe(409);
+  expect((await request(`${connectionIds[0]}/heartbeat`, teacher, { leaseId: screen.leaseId, screen: true })).status).toBe(409);
+  expect((await request(`${connectionIds[0]}/heartbeat`, teacher, { leaseId: screen.leaseId })).status).toBe(201);
+  const current = (await participants()).find(participant => participant.identity === mediaIdentity(connectionIds[0]!))!;
+  expect(current.permission?.canPublishSources.sort()).toEqual([TrackSource.CAMERA, TrackSource.MICROPHONE].sort());
+});
+
 it('revokes current publishing after an authorization version changes even if no event was delivered', async () => {
   await stage(0);
   await owner.query('UPDATE pulse.memberships SET authorization_version=authorization_version+1 WHERE tenant_id=$1 AND user_id=$2', [tenantId, users.teacher]);
-  await apps[1]!.get(MediaCapabilitiesWorker).runOnce();
+  await apps[1]!.get(MediaCapabilitiesWorker).runTenant(tenantId);
   expect((await participants()).filter(participant => participant.permission?.canPublish)).toHaveLength(0);
   expect((await (await request('state')).json()).participants).toEqual([]);
   expect((await request(`${connectionIds[0]}/stage`, teacher, { enabled: true })).status).toBe(403);
