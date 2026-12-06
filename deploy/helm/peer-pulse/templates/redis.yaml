@@ -1,0 +1,72 @@
+{{- $name := include "pulse.name" . -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-redis
+spec:
+  selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: redis }
+  ports: [{ name: redis, port: 6379, targetPort: redis }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}-redis
+  labels:
+    {{- include "pulse.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-redis
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: redis }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: redis }
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: {{ .Values.images.redis | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args: [redis-server, /etc/redis/redis.conf]
+          securityContext:
+            {{- include "pulse.security" . | nindent 12 }}
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.redis }}, key: password }
+          ports: [{ name: redis, containerPort: 6379 }]
+          readinessProbe:
+            exec: { command: [redis-cli, ping] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: [redis-cli, ping] }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: configuration, mountPath: /etc/redis, readOnly: true }
+            - { name: temporary, mountPath: /tmp }
+      volumes:
+        - name: configuration
+          secret: { secretName: {{ .Values.secrets.redis }}, items: [{ key: redis.conf, path: redis.conf }], defaultMode: 0440 }
+        - { name: temporary, emptyDir: { sizeLimit: 16Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if .Values.redis.storageClass }}
+        storageClassName: {{ .Values.redis.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests: { storage: {{ .Values.redis.storage }} }
