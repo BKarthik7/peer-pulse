@@ -1,6 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { get } from 'node:https';
+import assert from 'node:assert/strict';
 import { run } from './cluster.mjs';
 import { configureObservability } from './observability-config.mjs';
 
@@ -52,6 +55,57 @@ export async function installObservability(deployment, { sampleRatio = 0.25 } = 
     '-f', '.local/kubernetes/values.json', '-f', override, '--wait', '--wait-for-jobs', '--timeout', '10m']);
   console.log('Private Kubernetes logs, traces and metrics are enabled. Use kubectl port-forward for operator dashboards.');
   return { namespace, state };
+}
+
+export async function verifyClusterTelemetry(deployment) {
+  const { kubectl, settings } = deployment;
+  const traceId = randomBytes(16).toString('hex');
+  const canary = `private-${randomBytes(12).toString('hex')}`;
+  const ca = await readFile('.local/kubernetes/ca.crt');
+  await new Promise((accept, reject) => {
+    const request = get(`${settings.publicUrl}/api/ready?access_token=${canary}`, {
+      ca, headers: { traceparent: `00-${traceId}-${randomBytes(8).toString('hex')}-01` }, timeout: 10000,
+    }, response => {
+      response.resume();
+      try {
+        assert.equal(response.statusCode, 200, 'The public readiness route must work after enabling observability');
+        assert.equal(response.headers['x-trace-id'], traceId);
+        response.once('end', accept);
+      } catch (error) { reject(error); }
+      response.once('error', reject);
+    });
+    request.once('timeout', () => request.destroy(new Error('Public readiness route timed out')));
+    request.once('error', reject);
+  });
+  const name = `pulse-telemetry-check-${randomBytes(6).toString('hex')}`;
+  const resources = { apiVersion: 'v1', kind: 'List', items: [
+    { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name, namespace }, data: { 'check.mjs': await readFile('tests/cluster-telemetry.mjs', 'utf8') } },
+    { apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace }, spec: {
+      activeDeadlineSeconds: 180, backoffLimit: 0, ttlSecondsAfterFinished: 300,
+      template: {
+        metadata: { labels: { 'app.kubernetes.io/instance': 'telemetry', 'app.kubernetes.io/component': 'operator' } },
+        spec: {
+          automountServiceAccountToken: false, restartPolicy: 'Never',
+          securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
+          containers: [{ name: 'check', image: 'node:24.23.0-bookworm-slim', command: ['node', '/validation/check.mjs'],
+            envFrom: [{ secretRef: { name: 'pulse-observability-operator' } }],
+            env: [{ name: 'VALIDATION_TRACE_ID', value: traceId }, { name: 'VALIDATION_CANARY', value: canary }],
+            securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
+            resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '500m', memory: '128Mi' } },
+            volumeMounts: [{ name: 'check', mountPath: '/validation', readOnly: true }, { name: 'configuration', mountPath: '/workspace', readOnly: true }, { name: 'ca', mountPath: '/run/ca', readOnly: true }],
+          }],
+          volumes: [{ name: 'check', configMap: { name } }, { name: 'configuration', configMap: { name: 'pulse-observability-configuration' } }, { name: 'ca', secret: { secretName: 'pulse-observability-ca', defaultMode: 0o440 } }],
+        },
+      },
+    } },
+  ] };
+  await kubectl(['create', '-f', '-'], { input: JSON.stringify(resources) });
+  try {
+    await kubectl(['wait', '-n', namespace, '--for=condition=complete', `job/${name}`, '--timeout=190s']);
+  } finally {
+    try { await kubectl(['logs', '-n', namespace, `job/${name}`]); }
+    finally { await kubectl(['delete', '-n', namespace, `job/${name}`, `configmap/${name}`, '--ignore-not-found']); }
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
