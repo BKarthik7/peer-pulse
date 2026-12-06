@@ -277,6 +277,11 @@ try {
   const ice = (
     await Promise.all(pages.map((page) => page.evaluate(() => window.observedIceServers)))
   ).flat();
+  if (process.env.STACK_MEDIA_RELAY_TLS === '1')
+    assert(
+      ice.length > 0 && ice.every((url) => url === 'turns:127.0.0.1:443?transport=tcp'),
+      'The IPv4 profile must use the actual embedded TURN/TLS advertised endpoint',
+    );
   assert(ice.length > 0, 'The browser must receive explicit self-hosted ICE servers');
   assert(
     ice.every((url) =>
