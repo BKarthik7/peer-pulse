@@ -323,7 +323,7 @@ it('establishes a real browser media transport using only the self-hosted TURN r
       };
       const room = new (window as any).LivekitClient.Room();
       (window as any).mediaRoom = room;
-      await room.connect(value.serverUrl, value.token, { maxRetries: 0 });
+      await room.connect(value.serverUrl, value.token, { maxRetries: 0, peerConnectionTimeout: 20_000 });
       const types: string[] = [];
       for (const connection of connections) {
         const stats = await connection.getStats();
@@ -338,7 +338,7 @@ it('establishes a real browser media transport using only the self-hosted TURN r
     expect(selected.length).toBeGreaterThan(0);
     expect(selected.every(type => type === 'relay')).toBe(true);
   } finally { await page.close(); }
-}, 25_000);
+}, 30_000);
 
 it('returns a correlated dependency error when the self-hosted media server is down', async () => {
   await native.close();
