@@ -1,0 +1,85 @@
+{{- $name := include "pulse.name" . -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-livekit
+spec:
+  # Raw signaling remains cluster-internal and is restricted by NetworkPolicy.
+  selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: livekit }
+  ports: [{ name: signaling, port: 7880, targetPort: signaling }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-media
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: livekit }
+  ports:
+    - { name: rtc-tcp, port: {{ .Values.livekit.tcpPort }}, targetPort: rtc-tcp, nodePort: {{ .Values.livekit.tcpPort }}, protocol: TCP }
+    - { name: rtc-udp, port: {{ .Values.livekit.udpPort }}, targetPort: rtc-udp, nodePort: {{ .Values.livekit.udpPort }}, protocol: UDP }
+    - { name: turn-udp, port: {{ .Values.livekit.turnUdpPort }}, targetPort: turn-udp, nodePort: {{ .Values.livekit.turnUdpPort }}, protocol: UDP }
+    - { name: turn-tls, port: {{ .Values.livekit.turnTlsPort }}, targetPort: turn-tls, nodePort: {{ .Values.livekit.turnTlsPort }}, protocol: TCP }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-livekit
+  labels:
+    {{- include "pulse.labels" . | nindent 4 }}
+spec:
+  # A room occupies one SFU node. Replicating this Deployment does not increase room capacity.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: livekit }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: livekit }
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: livekit
+          image: {{ .Values.images.livekit | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "pulse.security" . | nindent 12 }}
+          env: [{ name: LIVEKIT_NODE_IP, value: {{ .Values.livekit.nodeIp | quote }} }]
+          ports:
+            - { name: signaling, containerPort: 7880 }
+            - { name: rtc-tcp, containerPort: {{ .Values.livekit.tcpPort }}, protocol: TCP }
+            - { name: rtc-udp, containerPort: {{ .Values.livekit.udpPort }}, protocol: UDP }
+            - { name: turn-udp, containerPort: {{ .Values.livekit.turnUdpPort }}, protocol: UDP }
+            - { name: turn-tls, containerPort: {{ .Values.livekit.turnTlsPort }}, protocol: TCP }
+          startupProbe:
+            httpGet: { path: /, port: signaling }
+            periodSeconds: 3
+            failureThreshold: 100
+          readinessProbe:
+            httpGet: { path: /, port: signaling }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: signaling }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.livekit.resources | nindent 12 }}
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/livekit.json, subPath: livekit.json, readOnly: true }
+            - { name: turn-tls, mountPath: /etc/turn, readOnly: true }
+            - { name: temporary, mountPath: /tmp }
+      volumes:
+        - name: configuration
+          secret: { secretName: {{ .Values.secrets.livekit }}, defaultMode: 0440 }
+        - name: turn-tls
+          secret: { secretName: {{ .Values.gateway.tlsSecret }}, defaultMode: 0440 }
+        - { name: temporary, emptyDir: { sizeLimit: 32Mi } }

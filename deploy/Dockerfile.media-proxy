@@ -1,0 +1,8 @@
+FROM nginx:1.30.8-alpine
+COPY deploy/nginx/media.conf.template /etc/nginx/templates/nginx.conf.template
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp \
+    NGINX_ENVSUBST_FILTER="^(API_UPSTREAM|LIVEKIT_UPSTREAM|MEDIA_GATEWAY_SECRET)$" \
+    API_UPSTREAM=api:3001 LIVEKIT_UPSTREAM=livekit:7880
+USER 101:101
+EXPOSE 8080
+CMD ["nginx", "-c", "/tmp/nginx.conf", "-g", "daemon off;"]

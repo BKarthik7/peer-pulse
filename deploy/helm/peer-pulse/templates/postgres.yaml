@@ -1,0 +1,94 @@
+{{- $name := include "pulse.name" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-postgres-init
+data:
+  010-users.sql: |
+    \set ON_ERROR_STOP on
+    \getenv runtime_password POSTGRES_RUNTIME_PASSWORD
+    \getenv keycloak_password KEYCLOAK_DB_PASSWORD
+    CREATE ROLE peerpulse_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'runtime_password';
+    CREATE ROLE keycloak LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'keycloak_password';
+    CREATE DATABASE keycloak OWNER keycloak;
+    REVOKE ALL ON DATABASE peerpulse FROM PUBLIC;
+    GRANT CONNECT ON DATABASE peerpulse TO peerpulse_runtime;
+    REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
+    GRANT CONNECT ON DATABASE keycloak TO keycloak;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-postgres
+spec:
+  selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: postgres }
+  ports: [{ name: postgres, port: 5432, targetPort: postgres }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}-postgres
+  labels:
+    {{- include "pulse.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-postgres
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: postgres }
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args: [postgres, -c, max_connections=200]
+          securityContext:
+            {{- include "pulse.security" . | nindent 12 }}
+          env:
+            - { name: POSTGRES_USER, value: peerpulse_owner }
+            - { name: POSTGRES_DB, value: peerpulse }
+          envFrom: [{ secretRef: { name: {{ .Values.secrets.postgres }} } }]
+          ports: [{ name: postgres, containerPort: 5432 }]
+          startupProbe:
+            exec: { command: [pg_isready, -h, "127.0.0.1", -U, peerpulse_owner, -d, peerpulse] }
+            periodSeconds: 3
+            failureThreshold: 100
+          readinessProbe:
+            exec: { command: [pg_isready, -h, "127.0.0.1", -U, peerpulse_owner, -d, peerpulse] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: [pg_isready, -h, "127.0.0.1", -U, peerpulse_owner, -d, peerpulse] }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: sockets, mountPath: /var/run/postgresql }
+            - { name: temporary, mountPath: /tmp }
+            - { name: initialize, mountPath: /docker-entrypoint-initdb.d/010-users.sql, subPath: 010-users.sql, readOnly: true }
+      volumes:
+        - { name: sockets, emptyDir: { sizeLimit: 16Mi } }
+        - { name: temporary, emptyDir: { sizeLimit: 64Mi } }
+        - { name: initialize, configMap: { name: {{ $name }}-postgres-init } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if .Values.postgres.storageClass }}
+        storageClassName: {{ .Values.postgres.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests: { storage: {{ .Values.postgres.storage }} }

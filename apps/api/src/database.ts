@@ -4,17 +4,25 @@ import { Pool } from 'pg';
 import { StructuredLogger, createLogContext, currentLogContext, withLogContext } from '@peer-pulse/logging';
 import { AppConfiguration } from './configuration.js';
 import { requireTenantId } from './security.js';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { sql } from 'drizzle-orm';
 
 export type TenantDatabase = NodePgDatabase;
 
 @Injectable()
 export class DatabaseService implements OnApplicationShutdown {
   private readonly pool: Pool;
+  private readonly requiredMigration: { name: string; checksum: string };
 
   constructor(
     @Inject(AppConfiguration) config: AppConfiguration,
     @Inject(StructuredLogger) logger: StructuredLogger,
   ) {
+    const directory = new URL('../db/migrations/', import.meta.url);
+    const name = readdirSync(directory).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort().at(-1);
+    if (!name) throw new Error('The application image must contain its database migrations');
+    this.requiredMigration = { name, checksum: createHash('sha256').update(readFileSync(new URL(name, directory))).digest('hex') };
     this.pool = new Pool({ connectionString: config.databaseUrl, max: 10, connectionTimeoutMillis: 2000, idleTimeoutMillis: 30000, statement_timeout: 10000, idle_in_transaction_session_timeout: 15000 });
     this.pool.on('error', error => logger.failure(error, { dependency: 'postgresql' }));
   }
@@ -35,6 +43,11 @@ export class DatabaseService implements OnApplicationShutdown {
 
   control<T>(operation: (database: TenantDatabase) => Promise<T>): Promise<T> {
     return this.transaction('', operation);
+  }
+
+  async ready(): Promise<void> {
+    const result = await this.control(db => db.execute(sql`select checksum from public.peer_pulse_migrations where name=${this.requiredMigration.name}`));
+    if (result.rows[0]?.checksum !== this.requiredMigration.checksum) throw new Error('The application is waiting for its required database migration');
   }
 
   async onApplicationShutdown(): Promise<void> {

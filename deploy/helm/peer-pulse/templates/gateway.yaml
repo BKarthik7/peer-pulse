@@ -1,0 +1,70 @@
+{{- if .Values.gateway.enabled -}}
+{{- $name := include "pulse.name" . -}}
+apiVersion: gateway.nginx.org/v1alpha2
+kind: NginxProxy
+metadata:
+  name: {{ $name }}
+spec:
+  ipFamily: ipv4
+  logging:
+    errorLevel: warn
+    accessLog:
+      escape: json
+      format: '{"@timestamp":"$time_iso8601","service":"peer-pulse-gateway","method":"$request_method","route":"$uri","statusCode":$status,"durationSeconds":$request_time,"traceId":"$upstream_http_x_trace_id","operationId":"$upstream_http_x_request_id"}'
+  kubernetes:
+    deployment:
+      replicas: 2
+      patches:
+        - type: StrategicMerge
+          value:
+            spec:
+              template:
+                metadata:
+                  labels:
+                    peer-pulse.io/gateway: {{ .Release.Name | quote }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $name }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  infrastructure:
+    parametersRef: { group: gateway.nginx.org, kind: NginxProxy, name: {{ $name }} }
+  listeners:
+    - name: https
+      hostname: {{ .Values.hostname | quote }}
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{ kind: Secret, name: {{ .Values.gateway.tlsSecret }} }]
+      allowedRoutes:
+        namespaces: { from: Same }
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsPolicy
+metadata:
+  name: {{ $name }}-private-errors
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }} }]
+  snippets:
+    # NGINX error lines may contain access_token or OIDC callback query values.
+    # Keep sanitized access/status logs and correlated application errors instead.
+    - { context: http, value: "error_log /dev/null;" }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+spec:
+  parentRefs: [{ name: {{ $name }}, sectionName: https }]
+  hostnames: [{{ .Values.hostname | quote }}]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /sso } }]
+      backendRefs: [{ name: {{ $name }}-keycloak, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: /media } }]
+      backendRefs: [{ name: {{ $name }}-media-proxy, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: / } }]
+      backendRefs: [{ name: {{ $name }}-web, port: 8080 }]
+{{- end }}

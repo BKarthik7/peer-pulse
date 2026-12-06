@@ -322,10 +322,15 @@ it('refreshes one non-phase revision conflict before applying the same host comm
   const teacher = await pageFor('teacher');
   await teacher.goto(`${home()}/sessions/${snapshot.id}`);
   await browserExpect(teacher.getByText('Media: connected', { exact: true })).toBeVisible();
-  const connection = await fixture.owner.query(
-    'SELECT id FROM pulse.media_connections WHERE tenant_id=$1 AND session_id=$2 AND user_id=$3 AND connected',
-    [fixture.tenantId, snapshot.id, fixture.users.teacher],
-  );
+  const connectionId = await vi.waitFor(async () => {
+    const connection = await fixture.owner.query<{ id: string }>(
+      'SELECT id FROM pulse.media_connections WHERE tenant_id=$1 AND session_id=$2 AND user_id=$3 AND connected',
+      [fixture.tenantId, snapshot.id, fixture.users.teacher],
+    );
+    // Browser transport readiness can precede the asynchronous signed join webhook.
+    expect(connection.rowCount).toBe(1);
+    return connection.rows[0]!.id;
+  }, { timeout: 5000, interval: 50 });
   let attempts = 0;
   await teacher.route(`**/rounds/${snapshot.rounds[0]!.id}/commands`, async (route) => {
     if (++attempts === 1) {
@@ -341,7 +346,7 @@ it('refreshes one non-phase revision conflict before applying the same host comm
             })
           ).status;
         },
-        { tenantId: fixture.tenantId, sessionId: snapshot.id, connectionId: connection.rows[0].id },
+        { tenantId: fixture.tenantId, sessionId: snapshot.id, connectionId },
       );
       expect(status).toBe(201);
     }

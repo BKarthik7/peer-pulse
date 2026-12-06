@@ -1,5 +1,4 @@
 import { Controller, Get, Inject, Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
 import { APP_FILTER } from '@nestjs/core';
 import type { HealthResponse } from '@peer-pulse/contracts';
 import { LoggingModule } from './logging.js';
@@ -34,7 +33,7 @@ export class ReadinessController {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
   @Get()
   async ready() {
-    try { await this.database.control(db => db.execute(sql`select 1`)); }
+    try { await this.database.ready(); }
     catch (cause) { throw new ApiError('DEPENDENCY_UNAVAILABLE', 503, 'The application database is unavailable. Try again shortly.', { cause }); }
     return { status: 'ready', service: 'peer-pulse-api' };
   }
