@@ -13,13 +13,15 @@ it('isolates context across concurrent operations and redacts nested credentials
   const logger = new StructuredLogger('test', { write: line => lines.push(line) });
   await Promise.all(['tenant-a', 'tenant-b'].map(tenantId => withLogContext({ ...createLogContext(), tenantId }, async () => {
     await new Promise(resolve => setTimeout(resolve, 1));
-    logger.info('request.completed', { expectedTenant: tenantId, nested: { password: 'sensitive', accessToken: 'sensitive' } });
+    logger.info('request.completed', { expectedTenant: tenantId, nested: { password: 'sensitive', accessToken: 'sensitive', answers: [{ value: 'sensitive' }], comments: 'sensitive' } });
   })));
   for (const line of lines) {
     const entry = JSON.parse(line);
     expect(entry.tenantId).toBe(entry.expectedTenant);
     expect(line).not.toContain('sensitive');
     expect(entry.nested.password).toBe('[REDACTED]');
+    expect(entry.nested.answers).toBe('[REDACTED]');
+    expect(entry.nested.comments).toBe('[REDACTED]');
   }
 });
 
