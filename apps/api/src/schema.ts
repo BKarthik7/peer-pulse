@@ -1,4 +1,4 @@
-import { boolean, foreignKey, jsonb, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, foreignKey, integer, jsonb, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { TENANT_ROLES } from '@peer-pulse/contracts';
 
 export const pulse = pgSchema('pulse');
@@ -27,6 +27,7 @@ export const memberships = pulse.table('memberships', {
   userId: uuid('user_id').notNull().references(() => identities.id, { onDelete: 'cascade' }),
   role: tenantRole('role').notNull(),
   active: boolean('active').notNull().default(true),
+  authorizationVersion: integer('authorization_version').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, table => [primaryKey({ columns: [table.tenantId, table.userId] })]);
 
