@@ -15,12 +15,14 @@ export class MediaWorker implements OnApplicationBootstrap, OnModuleDestroy {
   onApplicationBootstrap(): void { if (this.config.outboxWorkerEnabled) this.schedule(); }
 
   async runOnce(): Promise<void> {
-    for (const tenantId of await this.registry.tenantIds()) {
-      await withLogContext({ ...createLogContext(), tenantId }, async () => {
-        try { await this.media.reconcileTenant(tenantId); }
-        catch (error) { this.logger.failure(error, { operation: 'media.reconcile' }); }
-      });
-    }
+    for (const tenantId of await this.registry.tenantIds()) await this.runTenant(tenantId);
+  }
+
+  async runTenant(tenantId: string): Promise<void> {
+    await withLogContext({ ...createLogContext(), tenantId }, async () => {
+      try { await this.media.reconcileTenant(tenantId); }
+      catch (error) { this.logger.failure(error, { operation: 'media.reconcile' }); }
+    });
   }
 
   private schedule(): void {

@@ -12,7 +12,10 @@ export class MediaCapabilitiesWorker implements OnApplicationBootstrap, OnModule
   constructor(@Inject(AppConfiguration) private readonly config: AppConfiguration, @Inject(OutboxRepository) private readonly registry: OutboxRepository, @Inject(MediaCapabilitiesService) private readonly capabilities: MediaCapabilitiesService, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
   onApplicationBootstrap() { if (this.config.outboxWorkerEnabled) this.schedule(); }
   async runOnce() {
-    for (const tenantId of await this.registry.tenantIds()) await withLogContext({ ...createLogContext(), tenantId }, async () => {
+    for (const tenantId of await this.registry.tenantIds()) await this.runTenant(tenantId);
+  }
+  async runTenant(tenantId: string) {
+    await withLogContext({ ...createLogContext(), tenantId }, async () => {
       try { await this.capabilities.reconcileTenant(tenantId); }
       catch (error) { this.logger.failure(error, { operation: 'media.capabilities.reconcile' }); }
     });
