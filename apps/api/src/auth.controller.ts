@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Module, Param, Req, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Module, Param, Query, Req, Res } from '@nestjs/common';
 import { parseCookie } from 'cookie';
 import type { Request, Response } from 'express';
 import { OidcService } from './oidc.service.js';
@@ -24,8 +24,8 @@ export class AuthController {
   }
 
   @Get('auth/:slug/start')
-  async start(@Param('slug') slug: string, @Res() response: Response): Promise<void> {
-    const login = await this.oidc.begin(slug);
+  async start(@Param('slug') slug: string, @Query('returnTo') returnTo: unknown, @Res() response: Response): Promise<void> {
+    const login = await this.oidc.begin(slug, returnTo);
     response.cookie(this.oidc.cookieName(login.state), login.browserToken, {
       httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/', maxAge: 600_000,
     });
@@ -39,12 +39,12 @@ export class AuthController {
     const name = this.oidc.cookieName(state);
     const cookies = parseCookie(request.headers.cookie ?? '');
     response.clearCookie(name, { httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/' });
-    const principal = await this.oidc.finish(slug, currentUrl, cookies[name]);
+    const { principal, returnPath } = await this.oidc.finish(slug, currentUrl, cookies[name]);
     const session = await this.sessions.create(principal);
     response.cookie(this.sessions.cookieName(principal.tenantId), session.token, {
       httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/', expires: session.expiresAt,
     });
-    response.redirect(`/t/${encodeURIComponent(slug)}`);
+    response.redirect(returnPath);
   }
 }
 
