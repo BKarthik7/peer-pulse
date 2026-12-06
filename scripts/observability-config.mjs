@@ -23,10 +23,11 @@ export async function configureObservability(directory = resolve('.local/observa
       version: 1,
       elasticPassword: secret(), writerPassword: secret(), kibanaPassword: secret(),
       observerPassword: secret(), telemetrySecret: secret(), encryptionKey: secret(),
+      securityKey: secret(), reportingKey: secret(),
     };
     await writeFile(statePath, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   }
-  if (state.version !== 1 || ['elasticPassword', 'writerPassword', 'kibanaPassword', 'observerPassword', 'telemetrySecret', 'encryptionKey'].some(key => !/^[A-Za-z0-9_-]{48}$/.test(state[key] ?? ''))) throw new Error('Invalid existing observability credentials; preserve and inspect the private configuration');
+  if (state.version !== 1 || ['elasticPassword', 'writerPassword', 'kibanaPassword', 'observerPassword', 'telemetrySecret', 'encryptionKey', 'securityKey', 'reportingKey'].some(key => !/^[A-Za-z0-9_-]{48}$/.test(state[key] ?? ''))) throw new Error('Invalid existing observability credentials; preserve and inspect the private configuration');
   await chmod(statePath, 0o600);
   const caKey = resolve(directory, 'ca.key');
   const caCert = resolve(directory, 'ca.crt');
@@ -51,7 +52,7 @@ export async function configureObservability(directory = resolve('.local/observa
       const extensions = resolve(target, 'extensions.cnf');
       await openssl(['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', key]);
       await openssl(['req', '-new', '-key', key, '-subj', `/CN=${name}`, '-out', request]);
-      await privateWrite(extensions, `subjectAltName=DNS:${name},DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n`);
+      await privateWrite(extensions, `subjectAltName=DNS:${name},DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth${name === 'elasticsearch' ? ',clientAuth' : ''}\n`);
       await openssl(['x509', '-req', '-in', request, '-CA', caCert, '-CAkey', caKey, '-set_serial', `0x${randomBytes(16).toString('hex')}`, '-days', '365', '-sha256', '-extfile', extensions, '-out', cert]);
     }
     const certificate = new X509Certificate(await readFile(cert));
@@ -67,6 +68,8 @@ export async function configureObservability(directory = resolve('.local/observa
     OBSERVER_PASSWORD: state.observerPassword,
     TELEMETRY_SECRET: state.telemetrySecret,
     KIBANA_ENCRYPTION_KEY: state.encryptionKey,
+    KIBANA_SECURITY_KEY: state.securityKey,
+    KIBANA_REPORTING_KEY: state.reportingKey,
   };
   await privateWrite(resolve(directory, 'compose.env'), Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
   return state;

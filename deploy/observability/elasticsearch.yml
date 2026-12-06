@@ -7,14 +7,14 @@ xpack.security.enabled: true
 xpack.security.enrollment.enabled: false
 xpack.security.http.ssl:
   enabled: true
-  key: /run/tls/tls.key
-  certificate: /run/tls/tls.crt
-  certificate_authorities: [/run/tls/ca.crt]
+  key: tls/tls.key
+  certificate: tls/tls.crt
+  certificate_authorities: [tls/ca.crt]
 xpack.security.transport.ssl:
   enabled: true
   verification_mode: certificate
-  key: /run/tls/tls.key
-  certificate: /run/tls/tls.crt
-  certificate_authorities: [/run/tls/ca.crt]
+  key: tls/tls.key
+  certificate: tls/tls.crt
+  certificate_authorities: [tls/ca.crt]
 xpack.ml.enabled: false
 ingest.geoip.downloader.enabled: false
