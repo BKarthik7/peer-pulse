@@ -45,5 +45,7 @@ jobs:
       - run: git diff --check
       - name: Build and verify the complete self-hosted stack
         run: npm run stack:verify
+      - name: Verify self-hosted log ingestion, tracing, dashboards and metrics
+        run: node scripts/verify-observability.mjs
       - name: Install and verify the Helm deployment in an isolated Kubernetes cluster
         run: npm run cluster:verify
