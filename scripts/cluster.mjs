@@ -106,10 +106,10 @@ export async function clusterUp({ cluster = 'peer-pulse', skipBuild = false, ...
     await run(bin('kind'), ['export', 'kubeconfig', '--name', cluster, '--kubeconfig', kubeconfig]);
   }
   await chmod(kubeconfig, 0o600);
-  const apply = (input) =>
+  const apply = (input, sensitive = false) =>
     kubectl(['apply', '--server-side', '--field-manager=peer-pulse-bootstrap', '-f', '-'], {
       input,
-      sensitive: true,
+      sensitive,
     });
   await apply(
     await helm(['template', 'calico-crds', infrastructure.calicoCrds], { capture: true }),
@@ -194,7 +194,7 @@ export async function clusterUp({ cluster = 'peer-pulse', skipBuild = false, ...
       },
     }),
   );
-  await apply(await readFile('.local/kubernetes/secrets.json', 'utf8'));
+  await apply(await readFile('.local/kubernetes/secrets.json', 'utf8'), true);
   if (!skipBuild)
     await run('docker', [
       'compose',
