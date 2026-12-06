@@ -43,3 +43,23 @@ export interface RosterPreview {
   rows: Array<RosterRow & { userId?: string; action: 'enroll' | 'provision' }>;
   errors: Array<{ row: number; message: string }>;
 }
+
+export type MeetingStatus = 'draft' | 'lobby' | 'live' | 'closed';
+export type PresentationStatus = 'queued' | 'presenting' | 'evaluating' | 'completed';
+
+export interface PresentationRoundView {
+  tenantId: string; id: string; sessionId: string; projectId: string; teamId: string;
+  position: number; status: PresentationStatus; presentationSeconds: number; evaluationSeconds: number;
+  startedAt: string | null; presentationDeadline: string | null; evaluationStartedAt: string | null;
+  evaluationDeadline: string | null; completedAt: string | null; presenterIds: string[]; canEvaluate: boolean;
+}
+
+export interface MeetingSnapshotView {
+  tenantId: string; id: string; projectId: string; title: string; status: MeetingStatus; revision: number;
+  createdBy: string; createdAt: string; closedAt: string | null; serverTime: string; rounds: PresentationRoundView[];
+}
+
+export interface PresenceView { connections: number; participants: number }
+export interface LiveSessionSnapshot { snapshot: MeetingSnapshotView; presence: PresenceView; connectionId: string }
+export interface LiveSessionEvent { id: string; tenantId: string; aggregateId: string; revision: number; type: string; traceId: string | null; createdAt: string }
+export type LiveSyncReply = { ok: true; data: { snapshot: MeetingSnapshotView; presence: PresenceView; resync: boolean } } | { ok: false; error: ApiErrorResponse['error'] };
