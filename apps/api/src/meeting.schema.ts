@@ -1,6 +1,7 @@
 import { foreignKey, integer, jsonb, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { memberships, pulse } from './schema.js';
 import { projects, teams } from './academic.schema.js';
+import { rubricVersions } from './rubric.schema.js';
 
 export const meetingStatus = pulse.enum('meeting_status', ['draft', 'lobby', 'live', 'closed']);
 export const roundStatus = pulse.enum('round_status', ['queued', 'presenting', 'evaluating', 'completed']);
@@ -22,11 +23,13 @@ export const presentationRounds = pulse.table('presentation_rounds', {
   startedAt: timestamp('started_at', { withTimezone: true }), presentationDeadline: timestamp('presentation_deadline', { withTimezone: true }),
   evaluationStartedAt: timestamp('evaluation_started_at', { withTimezone: true }), evaluationDeadline: timestamp('evaluation_deadline', { withTimezone: true }),
   completedAt: timestamp('completed_at', { withTimezone: true }),
+  rubricVersionId: uuid('rubric_version_id'),
   presenterIds: jsonb('presenter_ids').$type<string[]>().notNull().default([]), eligiblePeerIds: jsonb('eligible_peer_ids').$type<string[]>().notNull().default([]),
 }, table => [
   primaryKey({ columns: [table.tenantId, table.id] }), unique().on(table.tenantId, table.sessionId, table.position),
   foreignKey({ columns: [table.tenantId, table.sessionId, table.projectId], foreignColumns: [meetingSessions.tenantId, meetingSessions.id, meetingSessions.projectId] }).onDelete('cascade'),
   foreignKey({ columns: [table.tenantId, table.projectId, table.teamId], foreignColumns: [teams.tenantId, teams.projectId, teams.id] }),
+  foreignKey({ columns: [table.tenantId, table.rubricVersionId, table.projectId], foreignColumns: [rubricVersions.tenantId, rubricVersions.id, rubricVersions.projectId] }),
 ]);
 
 export type MeetingRecord = typeof meetingSessions.$inferSelect;
