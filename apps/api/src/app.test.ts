@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, inject, it, vi } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import { createApplication } from './application.js';
 
@@ -7,6 +7,7 @@ let app: INestApplication;
 let baseUrl: string;
 
 beforeAll(async () => {
+  vi.stubEnv('DATABASE_URL', inject('databaseUrl'));
   app = await createApplication(true);
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
@@ -14,12 +15,32 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close();
+  vi.unstubAllEnvs();
 });
 
 it('serves API health through the HTTP entry point', async () => {
   const response = await fetch(`${baseUrl}/api/health`);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ status: 'ok', service: 'peer-pulse-api' });
+});
+
+it('serves readiness only when its application database accepts queries', async () => {
+  const response = await fetch(`${baseUrl}/api/ready`);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: 'ready', service: 'peer-pulse-api' });
+  vi.stubEnv('DATABASE_URL', 'postgresql://unavailable:never-expose-password@127.0.0.1:1/unavailable');
+  const unavailable = await createApplication(true);
+  try {
+    await unavailable.listen(0, '127.0.0.1');
+    const url = await unavailable.getUrl();
+    expect((await fetch(`${url}/api/health`)).status).toBe(200);
+    const failed = await fetch(`${url}/api/ready`);
+    expect(failed.status).toBe(503);
+    const body = await failed.json();
+    expect(body.error.code).toBe('DEPENDENCY_UNAVAILABLE');
+    expect(body.error.errorId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(JSON.stringify(body)).not.toContain('never-expose-password');
+  } finally { await unavailable.close(); vi.stubEnv('DATABASE_URL', inject('databaseUrl')); }
 });
 
 it('propagates trace IDs and returns a safe correlated error envelope', async () => {

@@ -1,10 +1,11 @@
-import { Controller, Get, Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { Controller, Get, Inject, Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 import { APP_FILTER } from '@nestjs/core';
 import type { HealthResponse } from '@peer-pulse/contracts';
 import { LoggingModule } from './logging.js';
-import { ApiExceptionFilter } from './errors.js';
+import { ApiError, ApiExceptionFilter } from './errors.js';
 import { RequestContextMiddleware } from './request-context.js';
-import { DatabaseModule } from './database.js';
+import { DatabaseModule, DatabaseService } from './database.js';
 import { AuthModule } from './auth.controller.js';
 import { AuthorizationModule } from './authorization.js';
 import { MembershipModule } from './membership.controller.js';
@@ -28,8 +29,19 @@ export class HealthController {
   }
 }
 
+@Controller('api/ready')
+export class ReadinessController {
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+  @Get()
+  async ready() {
+    try { await this.database.control(db => db.execute(sql`select 1`)); }
+    catch (cause) { throw new ApiError('DEPENDENCY_UNAVAILABLE', 503, 'The application database is unavailable. Try again shortly.', { cause }); }
+    return { status: 'ready', service: 'peer-pulse-api' };
+  }
+}
+
 @Module({
-  controllers: [HealthController],
+  controllers: [HealthController, ReadinessController],
   imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule, RosterModule, ProjectModule, MeetingModule, WorkerModule, RealtimeModule, MediaModule, MediaCapabilitiesModule, EvaluationModule, ResultsModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
