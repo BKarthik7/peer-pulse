@@ -1,0 +1,20 @@
+cluster.name: peer-pulse-observability
+node.name: elasticsearch
+network.host: 0.0.0.0
+discovery.type: single-node
+xpack.license.self_generated.type: basic
+xpack.security.enabled: true
+xpack.security.enrollment.enabled: false
+xpack.security.http.ssl:
+  enabled: true
+  key: /run/tls/tls.key
+  certificate: /run/tls/tls.crt
+  certificate_authorities: [/run/tls/ca.crt]
+xpack.security.transport.ssl:
+  enabled: true
+  verification_mode: certificate
+  key: /run/tls/tls.key
+  certificate: /run/tls/tls.crt
+  certificate_authorities: [/run/tls/ca.crt]
+xpack.ml.enabled: false
+ingest.geoip.downloader.enabled: false
