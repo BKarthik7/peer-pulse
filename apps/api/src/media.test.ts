@@ -1,0 +1,236 @@
+import { afterAll, beforeAll, expect, inject, it, vi } from 'vitest';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import { Pool } from 'pg';
+import { chromium, type Browser } from '@playwright/test';
+import { AccessToken } from 'livekit-server-sdk';
+import { jwtVerify } from 'jose';
+import type { INestApplication } from '@nestjs/common';
+import type { TenantRole } from '@peer-pulse/contracts';
+import { createApplication } from './application.js';
+import { LoginSessionService } from './login-session.service.js';
+import { MediaControl, mediaIdentity, mediaRoomName } from './media-control.js';
+import { MediaService } from './media.service.js';
+import { MediaWorker } from './media.worker.js';
+import { OutboxRepository } from './outbox.repository.js';
+import { DatabaseService } from './database.js';
+import { tenants } from './schema.js';
+import { eq } from 'drizzle-orm';
+import { freePort, startLiveKit } from '../../../tests/livekit-server.js';
+
+const tenantId = randomUUID();
+const otherTenantId = randomUUID();
+const classId = randomUUID();
+const projectId = randomUUID();
+const sessionId = randomUUID();
+const users = { admin: randomUUID(), teacher: randomUUID(), peer: randomUUID(), outsider: randomUUID(), unassigned: randomUUID() };
+type User = keyof typeof users;
+const roleOf = (user: User): TenantRole => user === 'unassigned' ? 'teacher' : user === 'outsider' ? 'peer' : user;
+const apiKey = 'test-' + randomUUID();
+const apiSecret = randomBytes(40).toString('base64url');
+let owner: Pool;
+let app: INestApplication;
+let browser: Browser;
+let native: Awaited<ReturnType<typeof startLiveKit>>;
+let port: number;
+let apiUrl: string;
+
+beforeAll(async () => {
+  owner = new Pool({ connectionString: inject('databaseUrl') });
+  for (const [user, id] of Object.entries(users)) await owner.query("INSERT INTO pulse.identities(id,issuer,subject,display_name) VALUES($1,'https://media.test',$2,$3)", [id, id, user]);
+  for (const id of [tenantId, otherTenantId]) {
+    await owner.query("INSERT INTO pulse.tenants(id,slug,name,oidc_issuer,oidc_client_id) VALUES($1,$2,'Media','https://media.test','peerpulse')", [id, `media-${id}`]);
+    for (const [user, userId] of Object.entries(users)) await owner.query('INSERT INTO pulse.memberships(tenant_id,user_id,role) VALUES($1,$2,$3)', [id, userId, roleOf(user as User)]);
+    await owner.query("INSERT INTO pulse.classes(tenant_id,id,name,term,created_by) VALUES($1,$2,'Media','2026',$3)", [id, classId, users.admin]);
+    await owner.query('INSERT INTO pulse.class_teachers(tenant_id,class_id,user_id) VALUES($1,$2,$3)', [id, classId, users.teacher]);
+    await owner.query('INSERT INTO pulse.class_enrollments(tenant_id,class_id,user_id) VALUES($1,$2,$3)', [id, classId, users.peer]);
+    await owner.query("INSERT INTO pulse.projects(tenant_id,id,class_id,title,max_team_size,created_by) VALUES($1,$2,$3,'Media project',4,$4)", [id, projectId, classId, users.admin]);
+    await owner.query("INSERT INTO pulse.meeting_sessions(tenant_id,id,project_id,title,status,created_by) VALUES($1,$2,$3,'Media meeting','lobby',$4)", [id, sessionId, projectId, users.admin]);
+  }
+  port = await freePort();
+  vi.stubEnv('DATABASE_URL', inject('databaseUrl'));
+  vi.stubEnv('REDIS_URL', inject('redisUrl'));
+  vi.stubEnv('LIVEKIT_URL', `http://127.0.0.1:${port}`);
+  vi.stubEnv('LIVEKIT_PUBLIC_URL', `ws://127.0.0.1:${port}`);
+  vi.stubEnv('LIVEKIT_API_KEY', apiKey);
+  vi.stubEnv('LIVEKIT_API_SECRET', apiSecret);
+  app = await createApplication(true);
+  await app.listen(0, '127.0.0.1');
+  apiUrl = await app.getUrl();
+  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `${apiUrl}/api/media/webhook` });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await native?.close();
+  await app?.close();
+  await owner?.query('DELETE FROM pulse.classes WHERE tenant_id=ANY($1)', [[tenantId, otherTenantId]]);
+  await owner?.query('DELETE FROM pulse.tenants WHERE id=ANY($1)', [[tenantId, otherTenantId]]);
+  await owner?.query('DELETE FROM pulse.identities WHERE id=ANY($1)', [Object.values(users)]);
+  await owner?.end();
+  vi.unstubAllEnvs();
+});
+
+async function login(user: User = 'peer', tenant = tenantId) {
+  const sessions = app.get(LoginSessionService);
+  const session = await sessions.create({ tenantId: tenant, userId: users[user], role: roleOf(user), displayName: user });
+  return { ...session, cookie: `${sessions.cookieName(tenant)}=${session.token}` };
+}
+
+async function requestAccess(credentials: Awaited<ReturnType<typeof login>>, connectionId = randomUUID(), tenant = tenantId, meeting = sessionId) {
+  return fetch(`${apiUrl}/api/tenants/${tenant}/sessions/${meeting}/media/access`, { method: 'POST', headers: { cookie: credentials.cookie, origin: 'http://localhost:5173', 'x-csrf-token': credentials.csrfToken, 'content-type': 'application/json' }, body: JSON.stringify({ connectionId }) });
+}
+
+async function grant(credentials?: Awaited<ReturnType<typeof login>>) {
+  const response = await requestAccess(credentials ?? await login());
+  expect(response.status).toBe(201);
+  return response.json();
+}
+
+function eventFor(connectionId: string, type = 'participant_joined', override: Record<string, unknown> = {}) {
+  return { id: randomUUID(), event: type, createdAt: Math.floor(Date.now() / 1000), room: { name: mediaRoomName(tenantId, sessionId), sid: 'RM_fixture' }, participant: { identity: mediaIdentity(connectionId), sid: 'PA_fixture_' + connectionId }, ...override };
+}
+
+async function sendEvent(event: ReturnType<typeof eventFor>, bodyOverride?: string, signed = true) {
+  const original = JSON.stringify(event);
+  const token = new AccessToken(apiKey, apiSecret, { ttl: 60 });
+  token.sha256 = createHash('sha256').update(original).digest('base64');
+  return fetch(`${apiUrl}/api/media/webhook`, { method: 'POST', headers: { 'content-type': 'application/webhook+json', ...(signed ? { authorization: await token.toJwt() } : {}) }, body: bodyOverride ?? original });
+}
+
+it('issues short-lived explicit subscribe-only grants for an authorized tenant room', async () => {
+  const credentials = await login();
+  const id = randomUUID();
+  const response = await requestAccess(credentials, id);
+  expect(response.status).toBe(201);
+  const access = await response.json();
+  const { payload } = await jwtVerify(access.token, new TextEncoder().encode(apiSecret), { issuer: apiKey, algorithms: ['HS256'] });
+  expect(payload.sub).toBe(mediaIdentity(id));
+  expect(payload.exp! - payload.nbf!).toBe(60);
+  expect(payload.video).toMatchObject({ room: mediaRoomName(tenantId, sessionId), roomJoin: true, canSubscribe: true, canPublish: false, canPublishData: false, canUpdateOwnMetadata: false });
+  expect(access.participantIdentity).not.toContain(users.peer);
+  const rooms = await app.get(MediaControl).rooms.listRooms([access.roomName]);
+  expect(rooms[0]!.maxParticipants).toBe(500);
+  expect((await requestAccess(credentials, id)).status).toBe(201);
+});
+
+it('denies unassigned teachers, unenrolled peers, foreign cookies, draft meetings, and reused connection IDs', async () => {
+  for (const user of ['outsider', 'unassigned'] as const) expect((await requestAccess(await login(user))).status).toBe(404);
+  const credentials = await login();
+  expect((await requestAccess(credentials, randomUUID(), otherTenantId)).status).toBe(401);
+  expect((await requestAccess(credentials, randomUUID(), tenantId, randomUUID())).status).toBe(404);
+  const id = randomUUID();
+  expect((await requestAccess(credentials, id)).status).toBe(201);
+  expect((await requestAccess(await login('teacher'), id)).status).toBe(409);
+  await owner.query("UPDATE pulse.meeting_sessions SET status='draft' WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]);
+  try { expect((await requestAccess(credentials)).status).toBe(409); }
+  finally { await owner.query("UPDATE pulse.meeting_sessions SET status='lobby' WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]); }
+});
+
+it('verifies the raw webhook body and rejects missing signatures and tampered payloads', async () => {
+  const access = await grant();
+  const event = eventFor(access.connectionId);
+  expect((await sendEvent(event, undefined, false)).status).toBe(401);
+  expect((await sendEvent(event, JSON.stringify({ ...event, event: 'participant_left' }))).status).toBe(401);
+  const oversized = await fetch(`${apiUrl}/api/media/webhook`, { method: 'POST', headers: { 'content-type': 'application/webhook+json' }, body: 'x'.repeat(70_000) });
+  expect(oversized.status).toBe(413);
+  expect((await oversized.json()).error.traceId).toBe(oversized.headers.get('x-trace-id'));
+});
+
+it('processes duplicate events once and rejects reusing an event ID with a different signed body', async () => {
+  const access = await grant();
+  const event = eventFor(access.connectionId);
+  for (let index = 0; index < 2; index++) expect((await sendEvent(event)).status).toBe(202);
+  const receipts = await owner.query('SELECT event_id FROM pulse.media_webhook_receipts WHERE tenant_id=$1 AND event_id=$2', [tenantId, event.id]);
+  expect(receipts.rowCount).toBe(1);
+  expect((await sendEvent({ ...event, event: 'participant_left' })).status).toBe(409);
+  const connection = (await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0];
+  expect(connection.connected).toBe(true);
+});
+
+it('ignores stale departures from an older participant SID and resolves same-second leave-before-join ordering', async () => {
+  const access = await grant();
+  const joined = eventFor(access.connectionId);
+  expect((await sendEvent(joined)).status).toBe(202);
+  const newer = eventFor(access.connectionId, 'participant_joined', { participant: { identity: access.participantIdentity, sid: 'PA_new_generation' } });
+  expect((await sendEvent(newer)).status).toBe(202);
+  expect((await sendEvent({ ...joined, id: randomUUID(), event: 'participant_left' })).status).toBe(202);
+  let record = (await owner.query('SELECT connected,participant_sid FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0];
+  expect(record).toMatchObject({ connected: true, participant_sid: 'PA_new_generation' });
+  const second = await grant();
+  const left = eventFor(second.connectionId, 'participant_left');
+  expect((await sendEvent(left)).status).toBe(202);
+  expect((await sendEvent({ ...left, id: randomUUID(), event: 'participant_joined' })).status).toBe(202);
+  record = (await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, second.connectionId])).rows[0];
+  expect(record.connected).toBe(false);
+});
+
+it('stores failed removal for retry and cleans it up through the media worker', async () => {
+  const event = eventFor(randomUUID());
+  const removal = vi.spyOn(app.get(MediaControl).rooms, 'removeParticipant').mockRejectedValueOnce(new Error('deliberate media dependency failure'));
+  expect((await sendEvent(event)).status).toBe(202);
+  const pending = await owner.query('SELECT identity FROM pulse.media_removals WHERE tenant_id=$1 AND identity=$2', [tenantId, event.participant.identity]);
+  expect(pending.rowCount).toBe(1);
+  removal.mockRestore();
+  await app.get(MediaWorker).runOnce();
+  expect((await owner.query('SELECT identity FROM pulse.media_removals WHERE tenant_id=$1 AND identity=$2', [tenantId, event.participant.identity])).rowCount).toBe(0);
+});
+
+it('finds disabled institutions for cleanup without granting general access to their registry data', async () => {
+  await owner.query('UPDATE pulse.tenants SET enabled=false WHERE id=$1', [otherTenantId]);
+  try {
+    expect(await app.get(OutboxRepository).tenantIds()).toContain(otherTenantId);
+    const visible = await app.get(DatabaseService).control(db => db.select({ id: tenants.id, name: tenants.name }).from(tenants).where(eq(tenants.id, otherTenantId)));
+    expect(visible).toEqual([]);
+  }
+  finally { await owner.query('UPDATE pulse.tenants SET enabled=true WHERE id=$1', [otherTenantId]); }
+});
+
+it('connects a real browser to self-hosted LiveKit, receives its signed join webhook, and removes it after logout', async () => {
+  const credentials = await login();
+  const access = await grant(credentials);
+  const page = await browser.newPage();
+  try {
+    await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+    const connected = await page.evaluate(async value => {
+      const sdk = (window as any).LivekitClient;
+      const room = new sdk.Room();
+      (window as any).mediaRoom = room;
+      await room.connect(value.serverUrl, value.token);
+      return { state: room.state, identity: room.localParticipant.identity, canPublish: room.localParticipant.permissions?.canPublish };
+    }, access);
+    expect(connected).toEqual({ state: 'connected', identity: access.participantIdentity, canPublish: false });
+    await vi.waitFor(async () => expect((await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0]?.connected).toBe(true), { timeout: 10_000 });
+    const originalSid = (await owner.query('SELECT participant_sid FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0].participant_sid;
+    const sessions = app.get(LoginSessionService);
+    await sessions.logout(tenantId, credentials.token, credentials.csrfToken, 'http://localhost:5173');
+    await app.get(MediaService).reconcileTenant(tenantId);
+    await vi.waitFor(async () => expect(await page.evaluate(() => (window as any).mediaRoom.state)).toBe('disconnected'), { timeout: 10_000 });
+    const renewal = await requestAccess(credentials, access.connectionId);
+    expect(renewal.status).toBe(401);
+    // Self-hosted LiveKit still accepts the old JWT. Its new join webhook must remove the revoked identity again.
+    await page.evaluate(async value => {
+      const room = new (window as any).LivekitClient.Room();
+      (window as any).mediaRoom = room;
+      try { await room.connect(value.serverUrl, value.token); } catch {}
+    }, access);
+    await vi.waitFor(async () => {
+      const current = (await owner.query('SELECT participant_sid,revoked_at FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0];
+      expect(current.participant_sid).not.toBe(originalSid);
+      expect(current.revoked_at).toBeInstanceOf(Date);
+      expect(await page.evaluate(() => (window as any).mediaRoom.state)).toBe('disconnected');
+    }, { timeout: 10_000 });
+  } finally { await page.close(); }
+}, 30_000);
+
+it('returns a correlated dependency error when the self-hosted media server is down', async () => {
+  await native.close();
+  try {
+    const response = await requestAccess(await login());
+    expect(response.status).toBe(503);
+    const error = await response.json();
+    expect(error.error.code).toBe('MEDIA_UNAVAILABLE');
+    expect(error.error.traceId).toBe(response.headers.get('x-trace-id'));
+  } finally { native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `${apiUrl}/api/media/webhook` }); }
+});
