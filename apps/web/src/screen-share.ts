@@ -1,6 +1,6 @@
 import { ConnectionState, ParticipantEvent, Room, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
 
-export interface ScreenPermission { set(enabled: boolean): Promise<void> }
+export interface ScreenPermission { set(enabled: boolean): Promise<void>; renew?(): Promise<void> }
 export type ScreenShareState = 'idle' | 'requesting' | 'sharing' | 'stopping' | 'error';
 export interface ScreenShareStatus { state: ScreenShareState; message?: string; errorId?: string }
 
@@ -12,6 +12,7 @@ export class ScreenShare {
   private permissionRequested = false;
   private stopping?: Promise<void>;
   private state: ScreenShareState = 'idle';
+  private renewal?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly room: Room, private readonly permission: ScreenPermission, private readonly status: (value: ScreenShareStatus) => void) {
     room.on(RoomEvent.Disconnected, this.disconnected);
@@ -45,6 +46,7 @@ export class ScreenShare {
       }
       if (generation !== this.generation) { await this.permission.set(false); return; }
       this.change('sharing');
+      this.scheduleRenewal(generation);
     } catch (error) {
       const message = this.message(error);
       await this.stop();
@@ -65,6 +67,7 @@ export class ScreenShare {
 
   private async performStop(): Promise<void> {
     ++this.generation;
+    clearTimeout(this.renewal);
     this.change('stopping');
     // Stop capture immediately, independently of network or unpublish failures.
     this.stream?.getTracks().forEach(track => track.stop());
@@ -83,11 +86,12 @@ export class ScreenShare {
 
   private waitForPermission(): Promise<void> {
     const participant = this.room.localParticipant;
-    if (participant.permissions?.canPublish) return Promise.resolve();
+    const permitted = () => participant.permissions?.canPublish && (!participant.permissions.canPublishSources.length || participant.permissions.canPublishSources.includes(Track.sourceToProto(Track.Source.ScreenShare)));
+    if (permitted()) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => { participant.off(ParticipantEvent.ParticipantPermissionsChanged, changed); reject(new Error('The server did not confirm screen publishing permission. Try again.')); }, 3000);
       const changed = () => {
-        if (!participant.permissions?.canPublish) return;
+        if (!permitted()) return;
         clearTimeout(timeout);
         participant.off(ParticipantEvent.ParticipantPermissionsChanged, changed);
         resolve();
@@ -95,6 +99,20 @@ export class ScreenShare {
       participant.on(ParticipantEvent.ParticipantPermissionsChanged, changed);
       changed();
     });
+  }
+
+  private scheduleRenewal(generation: number): void {
+    if (!this.permission.renew) return;
+    this.renewal = setTimeout(() => {
+      if (generation !== this.generation || this.state !== 'sharing') return;
+      void this.permission.renew!().then(() => {
+        if (generation === this.generation && this.state === 'sharing') this.scheduleRenewal(generation);
+      }, async () => {
+        if (generation !== this.generation) return;
+        await this.stop();
+        this.report('Your publishing permission ended. Screen capture has stopped.');
+      });
+    }, 5000);
   }
 
   private captureEnded = () => { void this.stop(); };
