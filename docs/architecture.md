@@ -27,6 +27,10 @@ LiveKit delivers WebRTC media using self-hosted signaling, SFU, and TURN. Up to 
 
 Session states are draft, lobby, live, and closed. Presentation rounds are queued, presenting, evaluating, and completed. Persist revisions and server deadlines. Clients recover through snapshots after reconnect or event gaps. Screen capture begins from a user gesture and requires renewed browser consent when capture ends.
 
+Host commands include an expected session revision. PostgreSQL row locks serialize commands across API instances, and stale commands return `REVISION_CONFLICT`. Rounds run in queue order with one active round per session. Each round freezes active enrolled presenters and eligible peers when it starts. Later enrollment and team changes do not rewrite that eligibility. Snapshots expose only the requesting peer's eligibility.
+
+Timers use database time and persisted deadlines. Snapshot reads advance expired phases transactionally, preserving the original deadline when opening evaluation after downtime. Each automatic transition increments the revision and appends an audit event. Closing a session completes any active round and prevents further commands. Background expiry and durable event delivery belong to the outbox worker goal.
+
 The target is 500 attendees per room. A load harness records achieved capacity and failure rates against specified hardware. LiveKit hosts a room on one media node, so horizontal replicas alone cannot prove this target.
 
 ## Evaluations
