@@ -4,10 +4,11 @@ import type { Principal } from '@peer-pulse/contracts';
 import { DatabaseService } from './database.js';
 import { identities, loginSessions, memberships, tenants } from './schema.js';
 import { ApiError } from './errors.js';
+import { OutboxRepository } from './outbox.repository.js';
 
 @Injectable()
 export class LoginSessionRepository {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(OutboxRepository) private readonly outbox: OutboxRepository) {}
 
   async create(principal: Principal, tokenHash: string): Promise<{ sessionId: string; expiresAt: Date }> {
     return this.database.tenant(principal.tenantId, async db => {
@@ -32,6 +33,7 @@ export class LoginSessionRepository {
         tenantId: loginSessions.tenantId,
         userId: loginSessions.userId,
         role: memberships.role,
+        authorizationVersion: memberships.authorizationVersion,
         displayName: identities.displayName,
         expiresAt: loginSessions.expiresAt,
       }).from(loginSessions)
@@ -57,8 +59,9 @@ export class LoginSessionRepository {
 
   async revoke(tenantId: string, tokenHash: string): Promise<void> {
     await this.database.tenant(tenantId, async db => {
-      await db.update(loginSessions).set({ revokedAt: sql`coalesce(revoked_at, now())` })
-        .where(and(eq(loginSessions.tenantId, tenantId), eq(loginSessions.tokenHash, tokenHash)));
+      const revoked = await db.update(loginSessions).set({ revokedAt: sql`now()` })
+        .where(and(eq(loginSessions.tenantId, tenantId), eq(loginSessions.tokenHash, tokenHash), isNull(loginSessions.revokedAt))).returning({ id: loginSessions.id });
+      for (const session of revoked) await this.outbox.append(db, tenantId, session.id, 0, 'auth.session_revoked');
     });
   }
 }

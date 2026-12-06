@@ -35,6 +35,10 @@ Meeting state, audit records, and outbox events commit in the same PostgreSQL tr
 
 Redis publication atomically adds an event to an approximately ten-thousand-entry tenant stream, sends a fanout notification, and records its event ID for twenty-four hours of duplicate suppression. Delivery is at least once, and concurrent workers may publish revisions out of order. Consumers deduplicate event IDs, compare revisions, and refresh snapshots after gaps or reconnects. Event payloads contain identifiers, event types, revisions, and trace references. Evaluation responses and frozen evaluator lists stay in PostgreSQL. Workers process enabled institutions, and pending events for a disabled institution remain stored until it is enabled again.
 
+Live updates use Socket.IO with WebSocket transport only. API pods subscribe to the shared Redis fanout and emit only to local connections in the matching tenant and session room. They keep connection handles locally, while PostgreSQL owns authorization and meeting state and Redis owns shared presence. WebSocket connections require the configured public origin, the institution's HttpOnly cookie, and its CSRF token. A connection remains bound to one session and cannot switch tenants through a message.
+
+Each sync checks current login and class access. Five-second revalidation catches expiry and access removal without client activity. Logout and versioned membership changes also disconnect affected connections through outbox delivery. Loss of shared fanout ends local live connections so clients reconnect through authoritative snapshots. Redis presence expires after thirty seconds, counts distinct users separately from connections, and caps each session at five hundred connections. This cap is a limit to enforce, not a measured capacity result. Per-connection sync requests are limited to twenty per ten seconds.
+
 The target is 500 attendees per room. A load harness records achieved capacity and failure rates against specified hardware. LiveKit hosts a room on one media node, so horizontal replicas alone cannot prove this target.
 
 ## Evaluations

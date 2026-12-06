@@ -11,6 +11,7 @@ export interface SessionAuthentication {
   sessionId: string;
   principal: Principal;
   expiresAt: Date;
+  authorizationVersion: number;
 }
 
 @Injectable()
@@ -42,6 +43,7 @@ export class LoginSessionService {
     return {
       sessionId: session.sessionId,
       expiresAt: session.expiresAt,
+      authorizationVersion: session.authorizationVersion,
       principal: { tenantId: session.tenantId, userId: session.userId, role: session.role, displayName: session.displayName },
     };
   }

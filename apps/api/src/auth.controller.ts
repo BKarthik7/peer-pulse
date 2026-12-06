@@ -8,6 +8,7 @@ import { AppConfiguration } from './configuration.js';
 import { LoginSessionRepository } from './login-session.repository.js';
 import { LoginSessionService } from './login-session.service.js';
 import { LoginSessionController } from './login-session.controller.js';
+import { OutboxModule } from './outbox.module.js';
 
 @Controller()
 export class AuthController {
@@ -48,6 +49,7 @@ export class AuthController {
 }
 
 @Module({
+  imports: [OutboxModule],
   controllers: [AuthController, LoginSessionController],
   providers: [OidcService, OidcFlowRepository, TenantRepository, LoginSessionRepository, LoginSessionService],
   exports: [TenantRepository, LoginSessionService],

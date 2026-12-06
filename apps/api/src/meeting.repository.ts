@@ -44,6 +44,15 @@ export class MeetingRepository {
     return this.database.tenant(principal.tenantId, async db => this.view(await this.currentIn(db, principal, sessionId), principal));
   }
 
+  access(principal: Principal, sessionId: string) {
+    return this.database.tenant(principal.tenantId, async db => {
+      const rows = await db.select().from(meetingSessions).where(this.sessionWhere(principal.tenantId, sessionId));
+      if (!rows[0]) throw new ApiError('SESSION_NOT_FOUND', 404, 'The session was not found.');
+      await this.projects.getIn(db, principal, rows[0].projectId);
+      return rows[0];
+    });
+  }
+
   command(principal: Principal, sessionId: string, expectedRevision: number, action: MeetingAction) {
     return this.database.tenant(principal.tenantId, async db => {
       const current = await this.currentIn(db, principal, sessionId);
