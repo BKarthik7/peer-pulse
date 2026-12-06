@@ -4,6 +4,7 @@ import { useWorkspace } from './workspace-context';
 import { useAction, useCreationId, useData } from './hooks';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import { LiveSessionClient } from './live-session-client';
+import { ApiRequestError } from './api-request-error';
 import { EvaluationPanel, ResultsPanel } from './evaluation-panel';
 const LiveRoom = lazy(() => import('./live-room').then((module) => ({ default: module.LiveRoom })));
 
@@ -104,12 +105,31 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
   const command = (actionName: string, roundId?: string) => {
     void action.run(async () => {
       const path = `sessions/${snapshot.id}/${roundId ? `rounds/${roundId}/` : ''}commands`;
-      apply(
-        await api.post<MeetingSnapshotView>(path, {
-          action: actionName,
-          expectedRevision: snapshot.revision,
-        }),
-      );
+      let current = snapshot;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          apply(
+            await api.post<MeetingSnapshotView>(path, {
+              action: actionName,
+              expectedRevision: current.revision,
+            }),
+          );
+          return;
+        } catch (error) {
+          if (!(error instanceof ApiRequestError) || error.code !== 'REVISION_CONFLICT')
+            throw error;
+          current = await api.get<MeetingSnapshotView>(`sessions/${snapshot.id}`);
+          apply(current);
+          // Media-only revision changes can be retried; changed meeting phases need review.
+          if (
+            attempt > 0 ||
+            current.status !== snapshot.status ||
+            current.rounds.find((round) => round.id === roundId)?.status !==
+              snapshot.rounds.find((round) => round.id === roundId)?.status
+          )
+            throw error;
+        }
+      }
     });
   };
   return (

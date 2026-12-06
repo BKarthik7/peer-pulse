@@ -12,7 +12,8 @@ export async function readJson<T>(
     signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]),
   });
   if (!response.ok) throw await ApiRequestError.from(response);
-  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
+  const body = await response.text();
+  return body ? (JSON.parse(body) as T) : (undefined as T);
 }
 
 /** Scoped to one signed-in institution; credentials stay in HttpOnly cookies. */
