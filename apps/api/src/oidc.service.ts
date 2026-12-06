@@ -127,11 +127,23 @@ export class OidcService {
           ...(this.config.production ? [] : [oidc.allowInsecureRequests]),
           oidc.enableNonRepudiationChecks,
         ],
-        [oidc.customFetch]: (url, options) => fetch(this.transportUrl(url), {
-          ...options,
-          body: options.body instanceof Uint8Array ? new Uint8Array(options.body).buffer : options.body,
-          redirect: 'manual',
-        }),
+        [oidc.customFetch]: (url, options) => {
+          const canonical = this.trustedUrl(url);
+          const transport = this.transportUrl(url);
+          const headers = new Headers(options.headers);
+          if (transport.origin !== canonical.origin) {
+            // The explicit private mapping is a trusted reverse-proxy hop. Keep
+            // the public TLS context for providers enforcing HTTPS behind it.
+            headers.set('x-forwarded-proto', canonical.protocol.slice(0, -1));
+            headers.set('x-forwarded-host', canonical.host);
+            headers.set('x-forwarded-port', canonical.port || (canonical.protocol === 'https:' ? '443' : '80'));
+          }
+          return fetch(transport, {
+            ...options, headers,
+            body: options.body instanceof Uint8Array ? new Uint8Array(options.body).buffer : options.body,
+            redirect: 'manual',
+          });
+        },
       });
       const metadata = provider.serverMetadata();
       for (const endpoint of [metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri]) {

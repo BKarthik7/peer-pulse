@@ -13,6 +13,7 @@ interface ProviderCode { nonce: string; challenge: string; subject: string; faul
 
 class TestIdentityProvider {
   readonly codes = new Map<string, ProviderCode>();
+  readonly forwardedOrigins: Array<{ protocol: unknown; host: unknown; port: unknown }> = [];
   origin = '';
   untrustedJwks = false;
   private server!: Server;
@@ -44,6 +45,7 @@ class TestIdentityProvider {
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    this.forwardedOrigins.push({ protocol: request.headers['x-forwarded-proto'], host: request.headers['x-forwarded-host'], port: request.headers['x-forwarded-port'] });
     response.setHeader('content-type', 'application/json');
     if (request.url === '/.well-known/openid-configuration') {
       response.end(JSON.stringify({
@@ -211,7 +213,7 @@ it('uses an internal transport origin without accepting a changed signed issuer'
   const mappedProvider = new TestIdentityProvider();
   await mappedProvider.start();
   const internal = mappedProvider.origin;
-  mappedProvider.origin = 'http://canonical-sso.invalid:65534';
+  mappedProvider.origin = 'https://canonical-sso.invalid:65534';
   const mappedTenant = randomUUID();
   const mappedSlug = `mapped-${mappedTenant}`;
   const mappedUser = randomUUID();
@@ -237,6 +239,8 @@ it('uses an internal transport origin without accepting a changed signed issuer'
       expect(response.status).toBe(fault ? 401 : 302);
       if (!fault) expect(response.headers.get('set-cookie')).toContain('HttpOnly');
     }
+    expect(mappedProvider.forwardedOrigins.length).toBeGreaterThan(0);
+    expect(mappedProvider.forwardedOrigins.every(value => value.protocol === 'https' && value.host === 'canonical-sso.invalid:65534' && value.port === '65534')).toBe(true);
   } finally {
     await mappedApp?.close();
     await mappedProvider.stop();
