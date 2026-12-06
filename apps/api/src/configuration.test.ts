@@ -38,3 +38,11 @@ it('limits identity providers to explicitly trusted HTTP origins', () => {
   expect(config.oidcAllowedOrigins).toEqual(['https://sso.example.test']);
   expect(Object.isFrozen(config.oidcAllowedOrigins)).toBe(true);
 });
+
+it('validates self-hosted media endpoints and signing secrets', () => {
+  expect(() => new AppConfiguration({ LIVEKIT_URL: 'ftp://media.test' })).toThrow('LIVEKIT_URL');
+  expect(() => new AppConfiguration({ LIVEKIT_PUBLIC_URL: 'ws://user:secret@media.test' })).toThrow('credentials');
+  expect(() => new AppConfiguration({ LIVEKIT_API_SECRET: 'short' })).toThrow('at least 32');
+  const config = new AppConfiguration({ LIVEKIT_URL: 'http://livekit:7880', LIVEKIT_PUBLIC_URL: 'wss://media.example.test' });
+  expect(config.livekitPublicUrl).toBe('wss://media.example.test/');
+});

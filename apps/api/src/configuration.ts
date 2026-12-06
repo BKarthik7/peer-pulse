@@ -13,6 +13,10 @@ export class AppConfiguration {
   readonly oidcAllowedOrigins: readonly string[];
   readonly outboxWorkerEnabled: boolean;
   readonly realtimeEnabled: boolean;
+  readonly livekitUrl: string;
+  readonly livekitPublicUrl: string;
+  readonly livekitApiKey: string;
+  readonly livekitApiSecret: string;
 
   constructor(environment: NodeJS.ProcessEnv = process.env) {
     const mode = environment.NODE_ENV ?? 'development';
@@ -38,6 +42,15 @@ export class AppConfiguration {
     this.publicUrl = publicUrl.origin;
     this.databaseUrl = this.url(environment, 'DATABASE_URL', 'postgresql://peerpulse:development@localhost:5432/peerpulse', ['postgres:', 'postgresql:']).href;
     this.redisUrl = this.url(environment, 'REDIS_URL', 'redis://localhost:6379', ['redis:', 'rediss:']).href;
+    const mediaControl = this.url(environment, 'LIVEKIT_URL', 'http://127.0.0.1:7880', ['http:', 'https:']);
+    const mediaPublic = this.url(environment, 'LIVEKIT_PUBLIC_URL', 'ws://localhost:7880', ['ws:', 'wss:']);
+    if (mediaControl.username || mediaControl.password || mediaPublic.username || mediaPublic.password || mediaControl.search || mediaPublic.search || mediaControl.hash || mediaPublic.hash) throw new Error('LiveKit URLs must omit credentials, queries, and fragments');
+    if (this.production && mediaPublic.protocol !== 'wss:') throw new Error('LIVEKIT_PUBLIC_URL must use WSS in production');
+    this.livekitUrl = mediaControl.href;
+    this.livekitPublicUrl = mediaPublic.href;
+    this.livekitApiKey = this.value(environment, 'LIVEKIT_API_KEY', 'devkey');
+    this.livekitApiSecret = this.value(environment, 'LIVEKIT_API_SECRET', 'development-only-livekit-secret-change-before-deployment');
+    if (this.livekitApiKey.trim().length < 3 || this.livekitApiSecret.length < 32 || (this.production && this.livekitApiSecret.includes('development'))) throw new Error('LiveKit needs an API key and a deployment-specific secret of at least 32 characters');
     this.sessionSecret = this.value(environment, 'SESSION_SECRET', 'development-only-secret-change-before-deployment');
     if (this.sessionSecret.length < 32 || (this.production && this.sessionSecret.includes('development'))) {
       throw new Error('SESSION_SECRET must contain at least 32 characters and use a deployment-specific value');
