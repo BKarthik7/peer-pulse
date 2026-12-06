@@ -5,6 +5,7 @@ import { AuthorizationModule, TenantAuthGuard, PermissionGuard, RequirePermissio
 import { MembershipService } from './membership.service.js';
 import { MembershipRepository } from './membership.repository.js';
 import { oidcSubjectSchema, parseInput } from './validation.js';
+import { OutboxModule } from './outbox.module.js';
 
 const updateSchema = z.object({ role: z.enum(TENANT_ROLES).optional(), active: z.boolean().optional() }).strict().refine(value => Object.keys(value).length > 0);
 const provisionSchema = z.object({ subject: oidcSubjectSchema, displayName: z.string().trim().min(1).max(200), role: z.enum(TENANT_ROLES) }).strict();
@@ -38,5 +39,5 @@ export class MembershipController {
   }
 }
 
-@Module({ imports: [AuthorizationModule], controllers: [MembershipController], providers: [MembershipService, MembershipRepository], exports: [MembershipRepository] })
+@Module({ imports: [AuthorizationModule, OutboxModule], controllers: [MembershipController], providers: [MembershipService, MembershipRepository], exports: [MembershipRepository] })
 export class MembershipModule {}

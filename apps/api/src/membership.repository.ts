@@ -4,6 +4,7 @@ import type { TenantRole } from '@peer-pulse/contracts';
 import { DatabaseService, type TenantDatabase } from './database.js';
 import { auditEvents, identities, memberships } from './schema.js';
 import { currentLogContext } from '@peer-pulse/logging';
+import { OutboxRepository } from './outbox.repository.js';
 
 export interface MembershipPatch { role?: TenantRole; active?: boolean }
 export interface MembershipChange {
@@ -14,7 +15,7 @@ export interface MembershipChange {
 
 @Injectable()
 export class MembershipRepository {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(OutboxRepository) private readonly outbox: OutboxRepository) {}
 
   async list(tenantId: string, limit: number, after?: string) {
     return this.database.tenant(tenantId, async db => {
@@ -34,8 +35,9 @@ export class MembershipRepository {
       const admins = await db.select({ count: sql<number>`count(*)::int` }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.role, 'admin'), eq(memberships.active, true)));
       const change = { actorRole: actors[0]?.role, target: targets[0], activeAdminCount: admins[0]!.count };
       authorize(change);
-      const rows = await db.update(memberships).set(patch).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, userId))).returning();
+      const rows = await db.update(memberships).set({ ...patch, authorizationVersion: sql`${memberships.authorizationVersion}+1` }).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, userId))).returning();
       await db.insert(auditEvents).values({ tenantId, actorId, subjectId: userId, event: 'membership.updated', traceId: currentLogContext()?.traceId, details: { previousRole: change.target!.role, previousActive: change.target!.active, ...patch } });
+      await this.outbox.append(db, tenantId, userId, rows[0]!.authorizationVersion, 'auth.membership_changed');
       return rows[0]!;
     });
   }
