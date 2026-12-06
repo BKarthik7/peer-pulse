@@ -1,6 +1,6 @@
 # Self-hosted observability
 
-The optional Compose profile adds Fluent Bit 5.2.1, Logstash/Elasticsearch Basic/Kibana 9.5.7 and Prometheus 3.13.6 LTS to the application stack. It uses no paid APIs or hosted telemetry service. Container acceptance is required before this milestone is merged; Kubernetes packaging remains part of the milestone.
+The optional Compose profile adds Fluent Bit 5.2.1, Logstash/Elasticsearch Basic/Kibana 9.5.7 and Prometheus 3.16.0 to the application stack. It uses no paid APIs or hosted telemetry service. Container acceptance is required before this milestone is merged; Kubernetes packaging remains part of the milestone.
 
 ```sh
 npm run observability:up
