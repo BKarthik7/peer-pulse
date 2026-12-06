@@ -11,7 +11,8 @@ export class MigrationRunner {
     private readonly directory = fileURLToPath(new URL('../db/migrations/', import.meta.url)),
   ) {}
 
-  async run(): Promise<void> {
+  async run(runtimeRole?: string): Promise<void> {
+    if (runtimeRole && !/^[a-z][a-z0-9_]{0,62}$/.test(runtimeRole)) throw new Error('RUNTIME_DATABASE_ROLE must be a valid deployment role name');
     const client = await this.pool.connect();
     try {
       await client.query("SELECT pg_advisory_lock(hashtext('peer-pulse-migrations'))");
@@ -35,6 +36,7 @@ export class MigrationRunner {
           throw error;
         }
       }
+      if (runtimeRole) await client.query(`GRANT peerpulse_app TO "${runtimeRole}"`);
     } finally {
       try {
         await client.query("SELECT pg_advisory_unlock(hashtext('peer-pulse-migrations'))");
@@ -49,7 +51,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!process.env.MIGRATION_DATABASE_URL) throw new Error('MIGRATION_DATABASE_URL is required');
   const pool = new Pool({ connectionString: process.env.MIGRATION_DATABASE_URL });
   try {
-    await new MigrationRunner(pool).run();
+    await new MigrationRunner(pool).run(process.env.RUNTIME_DATABASE_ROLE);
     console.log('Database migrations completed');
   } finally {
     await pool.end();
