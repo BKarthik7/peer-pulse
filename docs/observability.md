@@ -1,6 +1,6 @@
 # Self-hosted observability
 
-The optional Compose profile adds Fluent Bit 5.2.1, Logstash/Elasticsearch Basic/Kibana 9.5.7 and Prometheus 3.16.0 to the application stack. It uses no paid APIs or hosted telemetry service. Container acceptance is required before this milestone is merged; Kubernetes packaging remains part of the milestone.
+The optional Compose profile and dedicated Helm chart add Fluent Bit 5.2.1, Logstash/Elasticsearch Basic/Kibana 9.5.7 and Prometheus 3.16.0 to the application stack. It uses no paid APIs or hosted telemetry service. Complete container and cluster acceptance is required before this milestone is merged.
 
 ```sh
 npm run observability:up
@@ -47,3 +47,24 @@ This local profile has one instance of each telemetry datastore, no storage redu
 Vendor telemetry, Kibana news, Elastic Maps downloads, Fleet online package fetching and Elasticsearch GeoIP downloading are disabled in the supplied configuration. Bootstrap uses the free Basic license and least-privilege ingest/read roles. No application API depends on Kibana, Prometheus or Elasticsearch availability.
 
 `npm run observability:verify` creates a uniquely named disposable acceptance project. It tests real stdout ingestion, OTLP correlation, credential-query exclusion, writer/read-only role boundaries, dashboard availability, Basic licensing, configured retention and authenticated Prometheus scraping. Only that project's volumes are removed on completion; developer volumes are preserved.
+
+## Kubernetes
+
+After installing the application cluster, enable its private observability namespace:
+
+```sh
+npm run cluster:up
+npm run cluster:observability
+.local/bin/kubectl --kubeconfig .local/kubernetes/kubeconfig -n peer-pulse-observability get pods,pvc,jobs
+.local/bin/kubectl --kubeconfig .local/kubernetes/kubeconfig -n peer-pulse-observability port-forward service/kibana 5601:5601
+```
+
+The installer uses the project-local Kind context, provisions service-specific Secrets outside Helm values, installs the `telemetry` release, and upgrades the application to enable export. It builds the custom Logstash image with a checksum-verified Java HTTP-input plugin so OTLP receives a valid JSON acknowledgement. Public telemetry images are pinned by digest. No operator Secret is mounted in API or collector pods, and the private CA signing key is never sent to Kubernetes.
+
+Kibana uses the observability CA and the same operator account described above. No telemetry ingress or public NodePort is created. For Prometheus, forward `service/prometheus` port 9090 through the authenticated Kubernetes connection. Operator tools preserve the global kubeconfig and pass the intended context explicitly.
+
+Fluent Bit runs once per node, reads only the selected application namespace's API/web/media-proxy/gateway log files, and stores tail offsets and bounded chunks under `/var/lib/peer-pulse-observability`. The collector mounts node logs read-only, drops Linux capabilities, and receives no Kubernetes API token. A cluster that prohibits host-log mounts needs an explicit operator policy for this collector. It does not mount the Docker socket. Other telemetry services run without root or service-account credentials.
+
+Prometheus discovers every ready API pod through a private headless metrics service and every Fluent Bit agent through DNS. Network policies permit only the required cross-namespace API export and scraping paths. StatefulSet claims are retained on release removal; Kind node-local claims and collector state are lost when that Kind cluster is deleted. Application data remains in its own PostgreSQL/Redis namespace and is covered by the separate database backup procedure.
+
+The required cluster acceptance installs this chart after the normal tenant/media workflows. It sends a real public request through the HTTPS gateway, checks its node stdout event and parented database/request spans in Elasticsearch, and requires successful metrics scraping from both API replicas. This acceptance remains the merge gate; chart linting alone does not establish runtime correctness.
