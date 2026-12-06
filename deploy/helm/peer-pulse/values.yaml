@@ -3,7 +3,7 @@ images:
   api: peer-pulse-api:local
   web: peer-pulse-web:local
   mediaProxy: peer-pulse-media-proxy:local
-  keycloak: peer-pulse-keycloak:local
+  keycloak: peer-pulse-keycloak-kubernetes:local
   postgres: postgres:18.7-alpine
   redis: redis:7.2.17-alpine
   livekit: peer-pulse-livekit:local
