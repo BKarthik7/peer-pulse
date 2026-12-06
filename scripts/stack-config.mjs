@@ -239,6 +239,7 @@ await write(
     SESSION_SECRET: state.sessionSecret,
     LIVEKIT_API_KEY: state.livekitKey,
     LIVEKIT_API_SECRET: state.livekitSecret,
+    LIVEKIT_PUBLIC_URL: `${state.publicUrl.replace('http:', 'ws:')}/media`,
     MEDIA_GATEWAY_SECRET: state.mediaGatewaySecret,
     KEYCLOAK_ADMIN_PASSWORD: state.keycloakAdminPassword,
     OIDC_INTERNAL_ORIGINS: JSON.stringify({ [state.keycloakUrl]: 'http://keycloak:8080' }),
