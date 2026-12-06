@@ -51,6 +51,7 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
     apply(initial);
   }, [initial]);
   useEffect(() => {
+    let mounted = true;
     const timer = setInterval(() => setNow(Date.now()), 500);
     const live = new LiveSessionClient(
       {
@@ -79,8 +80,11 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
       },
     );
     client.current = live;
-    live.connect();
+    queueMicrotask(() => {
+      if (mounted) live.connect();
+    });
     return () => {
+      mounted = false;
       clearInterval(timer);
       live.close();
       client.current = undefined;
