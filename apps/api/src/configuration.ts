@@ -11,6 +11,7 @@ export class AppConfiguration {
   readonly sessionSecret: string;
   readonly logLevel: string;
   readonly oidcAllowedOrigins: readonly string[];
+  readonly outboxWorkerEnabled: boolean;
 
   constructor(environment: NodeJS.ProcessEnv = process.env) {
     const mode = environment.NODE_ENV ?? 'development';
@@ -18,6 +19,9 @@ export class AppConfiguration {
       throw new Error('NODE_ENV must be development, test, or production');
     }
     this.production = mode === 'production';
+    const workerEnabled = environment.OUTBOX_WORKER_ENABLED ?? (mode === 'test' ? 'false' : 'true');
+    if (!['true', 'false'].includes(workerEnabled)) throw new Error('OUTBOX_WORKER_ENABLED must be true or false');
+    this.outboxWorkerEnabled = workerEnabled === 'true';
     this.port = Number(environment.PORT ?? 3001);
     if (!Number.isInteger(this.port) || this.port < 1 || this.port > 65535) {
       throw new Error('PORT must be an integer between 1 and 65535');
