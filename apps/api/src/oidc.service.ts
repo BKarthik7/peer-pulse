@@ -114,7 +114,7 @@ export class OidcService {
           ...(this.config.production ? [] : [oidc.allowInsecureRequests]),
           oidc.enableNonRepudiationChecks,
         ],
-        [oidc.customFetch]: (url, options) => fetch(this.trustedUrl(url), {
+        [oidc.customFetch]: (url, options) => fetch(this.transportUrl(url), {
           ...options,
           body: options.body instanceof Uint8Array ? new Uint8Array(options.body).buffer : options.body,
           redirect: 'manual',
@@ -131,5 +131,18 @@ export class OidcService {
       this.logger.failure(error, { dependency: 'oidc', tenantId: tenant.id });
       throw new ApiError('SSO_UNAVAILABLE', 503, 'The institution identity provider is unavailable. Try again shortly.');
     }
+  }
+
+  private transportUrl(value: string): URL {
+    const url = this.trustedUrl(value);
+    const internal = this.config.oidcInternalOrigins[url.origin];
+    if (internal) {
+      const target = new URL(internal);
+      // Replacing only the origin preserves canonical metadata and signed issuer checks.
+      // Assigning host/protocol also keeps a leading // path from escaping the target.
+      url.protocol = target.protocol;
+      url.host = target.host;
+    }
+    return url;
   }
 }
