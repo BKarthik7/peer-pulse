@@ -22,14 +22,14 @@ const secret = () => randomBytes(36).toString('base64url');
 const origin = (value) => {
   const url = new URL(value);
   if (
-    !['http:', 'https:'].includes(url.protocol) ||
+    url.protocol !== 'http:' ||
     url.username ||
     url.password ||
     url.pathname !== '/' ||
     url.search ||
     url.hash
   )
-    throw new Error('Use an HTTP origin without credentials or a path');
+    throw new Error('Use a loopback HTTP origin without credentials or a path. TLS belongs to the deployment charts.');
   if (!['localhost', '127.0.0.1'].includes(url.hostname))
     throw new Error(
       'The development stack binds to loopback. Use deployment charts for other hosts.',
@@ -78,6 +78,7 @@ if (await exists(stateFile)) {
 }
 const write = async (name, content, mode = 0o644) => {
   const path = resolve(directory, name);
+  if (!path.startsWith(directory + '/')) throw new Error('Configuration output must remain inside the local stack directory');
   await writeFile(path, content, { mode });
   await chmod(path, mode);
 };
@@ -91,6 +92,7 @@ const seed = { tenants: [] };
 let credentials = 'PeerPulse local development accounts. Keep this file private.\n\n';
 credentials += `Keycloak operator: ${state.keycloakUrl}/admin\nUsername: operator\nPassword: ${state.keycloakAdminPassword}\n\n`;
 for (const tenant of state.tenants) {
+  if (!/^[a-z][a-z0-9-]{0,62}$/.test(tenant.slug)) throw new Error('Invalid local institution slug');
   const issuer = `${state.keycloakUrl}/realms/${tenant.slug}`;
   seed.tenants.push({
     id: tenant.id,

@@ -111,7 +111,7 @@ it('seeds explicit development members once and preserves later role and access 
   );
   await seed.run(manifest);
   const rows = await owner.query(
-    'SELECT role,active FROM pulse.memberships WHERE tenant_id=$1 ORDER BY role',
+    'SELECT role,active FROM pulse.memberships WHERE tenant_id=$1 ORDER BY role::text',
     [config.id],
   );
   expect(rows.rows).toEqual([
