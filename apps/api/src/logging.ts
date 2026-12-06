@@ -1,5 +1,5 @@
 import { Global, Inject, Injectable, Module, type LoggerService } from '@nestjs/common';
-import { StructuredLogger } from '@peer-pulse/logging';
+import { StructuredLogger, processLogSink } from '@peer-pulse/logging';
 import { AppConfiguration } from './configuration.js';
 
 @Injectable()
@@ -31,7 +31,7 @@ export class ApplicationLogger implements LoggerService {
 @Module({
   providers: [
     { provide: AppConfiguration, useFactory: () => new AppConfiguration() },
-    { provide: StructuredLogger, inject: [AppConfiguration], useFactory: (config: AppConfiguration) => new StructuredLogger('peer-pulse-api', process.stdout, config.logLevel) },
+    { provide: StructuredLogger, inject: [AppConfiguration], useFactory: (config: AppConfiguration) => new StructuredLogger('peer-pulse-api', processLogSink, config.logLevel) },
     ApplicationLogger,
   ],
   exports: [AppConfiguration, StructuredLogger, ApplicationLogger],
