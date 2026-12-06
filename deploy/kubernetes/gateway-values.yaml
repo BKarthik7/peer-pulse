@@ -1,0 +1,15 @@
+nginxGateway:
+  gatewayClassName: nginx
+  productTelemetry:
+    enable: false
+  snippets:
+    # The chart's fixed policy suppresses HTTP error lines containing secret queries.
+    enable: true
+nginx:
+  plus: false
+  nginxOneConsole:
+    dataplaneKeySecretName: ""
+  service:
+    type: NodePort
+    nodePorts:
+      - { port: 30443, listenerPort: 443 }
