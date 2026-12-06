@@ -1,8 +1,6 @@
 import { request } from 'node:https';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { dashboardObjects } from './dashboard.mjs';
 
 /** Operator-only credentials never enter application or collector configuration. */
@@ -120,4 +118,6 @@ export async function bootstrapFromEnvironment() {
   if (!process.argv.includes('--storage-only')) await setup.dashboards();
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await bootstrapFromEnvironment();
+// ConfigMap projections are symlinks; lexical argv paths differ from the real
+// import URL. Node's entry-point flag also keeps library imports side-effect free.
+if (import.meta.main) await bootstrapFromEnvironment();

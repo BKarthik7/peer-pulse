@@ -1,7 +1,8 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { execFile, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 // @ts-expect-error Configuration runs directly as an operator JavaScript module.
@@ -38,5 +39,21 @@ it('preserves private credentials and CA trust while issuing verifiable PKCS8 se
     for (const item of manifests.items) expect(Object.values(item.stringData)).not.toContain(caPrivateKey);
     await rm(join(directory, 'ca.key'));
     await expect(configureObservability(directory)).rejects.toThrow('Incomplete observability CA');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('runs provisioning through a ConfigMap-style symlink while ordinary imports remain inert', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'peer-pulse-projected-entry-'));
+  try {
+    const source = resolve('deploy/observability/bootstrap.mjs');
+    const entry = join(directory, 'bootstrap.mjs');
+    await symlink(source, entry);
+    const options = { cwd: directory, env: { ...process.env, ELASTIC_PASSWORD: 'private-canary', OBSERVABILITY_CA_FILE: join(directory, 'missing-ca.crt') }, encoding: 'utf8' as const };
+    const imported = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(source).href)})`], options);
+    expect(imported.status).toBe(0);
+    const executed = spawnSync(process.execPath, [entry, '--storage-only'], options);
+    expect(executed.status).not.toBe(0);
+    expect(executed.stderr).toContain('ENOENT');
+    expect(executed.stderr).not.toContain('private-canary');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
