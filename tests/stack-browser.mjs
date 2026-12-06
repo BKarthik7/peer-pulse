@@ -37,7 +37,7 @@ async function pageFor(browser) {
     mask(url.searchParams.get('access_token'));
   });
   await page.addInitScript(
-    ({ forceRelay }) => {
+    ({ forceRelay, forceTls }) => {
       window.observedIceServers = [];
       window.mediaConnections = [];
       window.screenCaptures = [];
@@ -48,6 +48,20 @@ async function pageFor(browser) {
         return stream;
       };
       const original = window.RTCPeerConnection;
+      const configure = (configuration) => {
+        if (!forceRelay) return configuration;
+        const restricted = { ...configuration, iceTransportPolicy: 'relay' };
+        if (forceTls && configuration?.iceServers)
+          restricted.iceServers = configuration.iceServers
+            .map((server) => ({
+              ...server,
+              urls: (Array.isArray(server.urls) ? server.urls : [server.urls]).filter((url) =>
+                url.startsWith('turns:'),
+              ),
+            }))
+            .filter((server) => server.urls.length > 0);
+        return restricted;
+      };
       const observe = (config) => {
         for (const server of config?.iceServers ?? [])
           window.observedIceServers.push(
@@ -56,19 +70,22 @@ async function pageFor(browser) {
       };
       window.RTCPeerConnection = class extends original {
         constructor(configuration) {
-          if (forceRelay) configuration = { ...configuration, iceTransportPolicy: 'relay' };
+          configuration = configure(configuration);
           observe(configuration);
           super(configuration);
           window.mediaConnections.push(this);
         }
         setConfiguration(configuration) {
-          if (forceRelay) configuration = { ...configuration, iceTransportPolicy: 'relay' };
+          configuration = configure(configuration);
           observe(configuration);
           return super.setConfiguration(configuration);
         }
       };
     },
-    { forceRelay: process.env.STACK_MEDIA_RELAY === '1' },
+    {
+      forceRelay: process.env.STACK_MEDIA_RELAY === '1',
+      forceTls: process.env.STACK_MEDIA_RELAY_TLS === '1',
+    },
   );
   pages.push(page);
   return page;

@@ -178,6 +178,22 @@ try {
         '-A',
         '--sort-by=.lastTimestamp',
       ]);
+      const settings = JSON.parse(await readFile('.local/kubernetes/deployment.json', 'utf8'));
+      await run(kubectlBin, [
+        '--kubeconfig',
+        '.local/kubernetes/kubeconfig',
+        '--context',
+        `kind-${cluster}`,
+        'logs',
+        '-n',
+        settings.namespace,
+        '-l',
+        `app.kubernetes.io/instance=${settings.release}`,
+        '--all-containers',
+        '--prefix',
+        '--tail=60',
+        '--max-log-requests=20',
+      ]);
     } catch {}
   }
   console.error(error instanceof Error ? error.message : 'Cluster validation failed');
