@@ -5,7 +5,7 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import { AlwaysOffSampler, BatchSpanProcessor, TraceIdRatioBasedSampler, TracerProvider, type SpanProcessor } from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from '@prometheus-io/client';
-import { processLogSink } from '@peer-pulse/logging';
+import { currentLogContext, processLogSink, withLogContext } from '@peer-pulse/logging';
 
 export interface TelemetryOptions {
   endpoint?: string;
@@ -56,7 +56,10 @@ export class TelemetryService {
   }
 
   run<T>(span: Span, operation: () => T): T {
-    return this.contexts.with(trace.setSpan(this.contexts.active(), span), operation);
+    const log = currentLogContext();
+    const { traceId, spanId } = span.spanContext();
+    return this.contexts.with(trace.setSpan(this.contexts.active(), span), () =>
+      log ? withLogContext({ ...log, traceId, spanId }, operation) : operation());
   }
 
   async database<T>(operation: () => Promise<T>): Promise<T> {

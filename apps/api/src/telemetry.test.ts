@@ -79,6 +79,7 @@ it('exports OTLP JSON and serves protected metrics through real API requests', a
     const payload = received.map(entry => entry.body).join('');
     expect(payload).toContain(traceId);
     expect(payload).toContain('GET /api/ready');
+    expect(payload).toContain('postgresql.transaction');
     expect(payload).not.toContain('do-not-export');
     expect(payload).not.toContain('Bearer');
   } finally {
