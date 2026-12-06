@@ -1,0 +1,6 @@
+apiVersion: v2
+name: peer-pulse-observability
+description: Private self-hosted PeerPulse logs, traces, dashboards and metrics
+type: application
+version: 0.1.0
+appVersion: 9.5.7

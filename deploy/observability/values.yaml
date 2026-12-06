@@ -1,0 +1,34 @@
+# Install once in a dedicated observability namespace. Services remain private;
+# use authenticated kubectl port-forward for local operator access.
+images:
+  elasticsearch: docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91
+  logstash: docker.elastic.co/logstash/logstash:9.5.7@sha256:f5a6622629188d48b9e45ddc659384b35e097931ca2ea09df4394508ba900c21
+  kibana: docker.elastic.co/kibana/kibana:9.5.7@sha256:e34ecf8da9b5d858cbdff21a9049b4f21ee99e1039933b20c4fbdf8b500eabf5
+  prometheus: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+  fluentBit: fluent/fluent-bit:5.2.1@sha256:8db4e4fc1009fd6dabac7e6a3366ad006ca0c3a140ea938db79044d52964943d
+  operator: node:24.23.0-bookworm-slim
+imagePullPolicy: IfNotPresent
+application:
+  namespace: peer-pulse
+  release: local
+  service: local-peer-pulse-api
+kibana:
+  publicUrl: https://localhost:5601
+secrets:
+  elasticsearch: pulse-observability-elasticsearch
+  logstash: pulse-observability-logstash
+  kibana: pulse-observability-kibana
+  operator: pulse-observability-operator
+  telemetry: pulse-observability-telemetry
+  ca: pulse-observability-ca
+  elasticsearchTls: pulse-observability-elasticsearch-tls
+  logstashTls: pulse-observability-logstash-tls
+  kibanaTls: pulse-observability-kibana-tls
+storage:
+  className: ""
+  elasticsearch: 4Gi
+  logstash: 256Mi
+  kibana: 1Gi
+  prometheus: 2Gi
+networkPolicy:
+  enabled: true
