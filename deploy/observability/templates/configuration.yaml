@@ -3,6 +3,8 @@
 {{- fail "kibana.publicUrl must be an HTTPS origin without a path or credentials" -}}
 {{- end -}}
 {{- $tail := printf "[INPUT]\n    Name tail\n    Tag pulse.application\n    Path /var/log/containers/*_%s_api-*.log,/var/log/containers/*_%s_web-*.log,/var/log/containers/*_%s_media-proxy-*.log,/var/log/containers/*_%s_nginx-*.log\n    multiline.parser docker, cri\n    DB /var/fluent-bit/storage/tail.db\n    Read_from_Head true\n    Buffer_Max_Size 256K\n    Skip_Long_Lines On\n    Mem_Buf_Limit 8M\n    storage.type filesystem\n\n[OUTPUT]" .Values.application.namespace .Values.application.namespace .Values.application.namespace .Values.application.namespace -}}
+{{- $apiDiscovery := printf "dns_sd_configs:\n      - names: [%s-metrics.%s.svc]\n        type: A\n        port: 3001" .Values.application.service .Values.application.namespace -}}
+{{- $prometheus := .Files.Get "prometheus.yml" | replace "static_configs:\n      - targets: [api:3001]" $apiDiscovery | replace "static_configs:\n      - targets: [fluent-bit:2020]" "dns_sd_configs:\n      - names: [fluent-bit]\n        type: A\n        port: 2020" -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -21,7 +23,7 @@ data:
   fluent-bit.conf: |
     {{- regexReplaceAll "(?s)\\[INPUT\\].*?\\[OUTPUT\\]" (.Files.Get "fluent-bit.conf") $tail | nindent 4 }}
   prometheus.yml: |
-    {{- .Files.Get "prometheus.yml" | replace "api:3001" (printf "%s.%s.svc:3001" .Values.application.service .Values.application.namespace) | nindent 4 }}
+    {{- $prometheus | nindent 4 }}
   bootstrap.mjs: |
     {{- .Files.Get "bootstrap.mjs" | nindent 4 }}
   dashboard.mjs: |

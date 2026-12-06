@@ -2,7 +2,7 @@
 {{- range $component := list "elasticsearch" "logstash" "kibana" "prometheus" }}
 {{- $port := index (dict "elasticsearch" 9200 "logstash" 8080 "kibana" 5601 "prometheus" 9090) $component -}}
 {{- $uid := ternary 65534 1000 (eq $component "prometheus") -}}
-{{- $memory := index (dict "elasticsearch" "1536Mi" "logstash" "768Mi" "kibana" "1Gi" "prometheus" "384Mi") $component }}
+{{- $memory := index (dict "elasticsearch" "1536Mi" "logstash" "768Mi" "kibana" "2Gi" "prometheus" "384Mi") $component }}
 ---
 apiVersion: v1
 kind: Service
@@ -30,6 +30,8 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $component }} }
+      annotations:
+        checksum/configuration: {{ include (print $root.Template.BasePath "/configuration.yaml") $root | sha256sum }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
@@ -51,7 +53,7 @@ spec:
             {{- else if eq $component "logstash" }}
             - { name: LS_JAVA_OPTS, value: "-Xms256m -Xmx256m -XX:MaxDirectMemorySize=128m" }
             {{- else }}
-            - { name: NODE_OPTIONS, value: "--max-old-space-size=512" }
+            - { name: NODE_OPTIONS, value: "--max-old-space-size=1536" }
             {{- end }}
           {{- end }}
           startupProbe:
@@ -68,8 +70,17 @@ spec:
             timeoutSeconds: 4
             failureThreshold: 120
           readinessProbe:
-            tcpSocket: { port: http }
+            {{- if eq $component "elasticsearch" }}
+            exec:
+              command: [sh, -ec, 'curl -sf --cacert config/tls/ca.crt -u "elastic:$ELASTIC_PASSWORD" https://localhost:9200/_cluster/health >/dev/null']
+            {{- else }}
+            httpGet:
+              path: {{ ternary "/api/status" (ternary "/_node/stats/pipelines" "/-/ready" (eq $component "logstash")) (eq $component "kibana") }}
+              port: {{ ternary 9600 $port (eq $component "logstash") }}
+              scheme: {{ ternary "HTTPS" "HTTP" (eq $component "kibana") }}
+            {{- end }}
             periodSeconds: 5
+            timeoutSeconds: 4
           livenessProbe:
             tcpSocket: { port: http }
             periodSeconds: 10
