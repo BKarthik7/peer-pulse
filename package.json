@@ -22,7 +22,13 @@
     "pretest": "npm run build:packages",
     "test": "vitest run",
     "dev:api": "npm run build:packages && npm run dev -w @peer-pulse/api",
-    "dev:web": "npm run dev -w @peer-pulse/web"
+    "dev:web": "npm run dev -w @peer-pulse/web",
+    "bootstrap:tenant": "npm run build:packages && npm run build -w @peer-pulse/api && node --env-file-if-exists=.local/stack/operator.env apps/api/dist/bootstrap.js",
+    "stack:configure": "node scripts/stack-config.mjs",
+    "stack:up": "node scripts/stack.mjs up -d --build --wait --wait-timeout 300",
+    "stack:down": "node scripts/stack.mjs down",
+    "stack:logs": "node scripts/stack.mjs logs --follow --tail 100",
+    "stack:verify": "node scripts/verify-stack.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
