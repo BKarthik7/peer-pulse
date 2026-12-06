@@ -12,7 +12,7 @@ import { ApiError } from './errors.js';
 import type { ParticipantInfo } from 'livekit-server-sdk';
 
 @Injectable()
-export class ScreenShareService {
+export class MediaCapabilitiesService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(MediaRepository) private readonly media: MediaRepository, @Inject(MediaControl) private readonly control: MediaControl, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
 
   async set(authentication: SessionAuthentication, sessionId: string, connectionId: string, enabled: boolean) {

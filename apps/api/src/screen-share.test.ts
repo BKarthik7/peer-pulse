@@ -6,7 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import type { INestApplication } from '@nestjs/common';
 import { createApplication } from './application.js';
 import { LoginSessionService } from './login-session.service.js';
-import { ScreenShareWorker } from './screen-share.worker.js';
+import { MediaCapabilitiesWorker } from './media-capabilities.worker.js';
 import { MediaControl, mediaRoomName } from './media-control.js';
 import { freePort, startLiveKit } from '../../../tests/livekit-server.js';
 
@@ -71,7 +71,7 @@ afterEach(async () => {
     try { await page.evaluate(async () => { await (window as any).fixture?.screen.dispose(); (window as any).fixture?.remote.dispose(); await (window as any).fixture?.room.disconnect(); }); } catch {}
     await page.context().close();
   }));
-  await app.get(ScreenShareWorker).runOnce();
+  await app.get(MediaCapabilitiesWorker).runOnce();
 });
 
 afterAll(async () => {
@@ -190,7 +190,7 @@ it('stops capture and remote playback when the presenting round completes', asyn
   await waitState(source, 'sharing');
   await color(viewer, 'red');
   await owner.query("UPDATE pulse.presentation_rounds SET status='completed',completed_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [tenantId, roundId]);
-  await app.get(ScreenShareWorker).runOnce();
+  await app.get(MediaCapabilitiesWorker).runOnce();
   await waitState(source, 'error');
   expect(await source.locator('#status').textContent()).toContain('publishing permission changed');
   expect(await source.evaluate(() => (window as any).captures.every((stream: MediaStream) => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true);

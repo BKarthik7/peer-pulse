@@ -2,14 +2,14 @@ import { Inject, Injectable, type OnApplicationBootstrap, type OnModuleDestroy }
 import { StructuredLogger, createLogContext, withLogContext } from '@peer-pulse/logging';
 import { AppConfiguration } from './configuration.js';
 import { OutboxRepository } from './outbox.repository.js';
-import { ScreenShareService } from './screen-share.service.js';
+import { MediaCapabilitiesService } from './media-capabilities.service.js';
 
 @Injectable()
-export class ScreenShareWorker implements OnApplicationBootstrap, OnModuleDestroy {
+export class MediaCapabilitiesWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private timer?: ReturnType<typeof setTimeout>;
   private running?: Promise<void>;
   private stopped = false;
-  constructor(@Inject(AppConfiguration) private readonly config: AppConfiguration, @Inject(OutboxRepository) private readonly registry: OutboxRepository, @Inject(ScreenShareService) private readonly screen: ScreenShareService, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
+  constructor(@Inject(AppConfiguration) private readonly config: AppConfiguration, @Inject(OutboxRepository) private readonly registry: OutboxRepository, @Inject(MediaCapabilitiesService) private readonly screen: MediaCapabilitiesService, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
   onApplicationBootstrap() { if (this.config.outboxWorkerEnabled) this.schedule(); }
   async runOnce() {
     for (const tenantId of await this.registry.tenantIds()) await withLogContext({ ...createLogContext(), tenantId }, async () => {
