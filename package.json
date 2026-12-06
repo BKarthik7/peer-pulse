@@ -39,7 +39,8 @@
     "cluster:lint": ".local/bin/helm lint deploy/helm/peer-pulse",
     "cluster:up": "node scripts/cluster.mjs",
     "cluster:verify": "node scripts/verify-cluster.mjs",
-    "cluster:backup": "node scripts/backup-cluster.mjs"
+    "cluster:backup": "node scripts/backup-cluster.mjs",
+    "cluster:observability": "node scripts/observability-cluster.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
