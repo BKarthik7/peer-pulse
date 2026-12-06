@@ -61,6 +61,7 @@ if (await exists(stateFile)) {
     sessionSecret: secret(),
     livekitKey: `pp-${randomUUID()}`,
     livekitSecret: secret(),
+    mediaGatewaySecret: secret(),
     keycloakAdminPassword: secret(),
     tenants: ['northlab', 'southlab'].map((slug) => ({
       id: randomUUID(),
@@ -77,6 +78,10 @@ if (await exists(stateFile)) {
     })),
   };
   await writeFile(stateFile, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+}
+if (!state.mediaGatewaySecret) {
+  state.mediaGatewaySecret = secret();
+  await writeFile(stateFile, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
 }
 const write = async (name, content, mode = 0o644) => {
   const path = resolve(directory, name);
@@ -205,10 +210,11 @@ const app = {
   LOG_LEVEL: 'info',
   OIDC_ALLOWED_ORIGINS: state.keycloakUrl,
   OIDC_INTERNAL_ORIGINS: '{}',
-  LIVEKIT_URL: 'http://127.0.0.1:7880',
-  LIVEKIT_PUBLIC_URL: 'ws://localhost:7880',
+  LIVEKIT_URL: 'http://127.0.0.1:7883',
+  LIVEKIT_PUBLIC_URL: `${state.publicUrl.replace('http:', 'ws:')}/media`,
   LIVEKIT_API_KEY: state.livekitKey,
   LIVEKIT_API_SECRET: state.livekitSecret,
+  MEDIA_GATEWAY_SECRET: state.mediaGatewaySecret,
 };
 await write('application.env', env(app), 0o600);
 await write(
@@ -233,6 +239,7 @@ await write(
     SESSION_SECRET: state.sessionSecret,
     LIVEKIT_API_KEY: state.livekitKey,
     LIVEKIT_API_SECRET: state.livekitSecret,
+    MEDIA_GATEWAY_SECRET: state.mediaGatewaySecret,
     KEYCLOAK_ADMIN_PASSWORD: state.keycloakAdminPassword,
     OIDC_INTERNAL_ORIGINS: JSON.stringify({ [state.keycloakUrl]: 'http://keycloak:8080' }),
   }),

@@ -17,9 +17,10 @@ x-application: &application
   OIDC_ALLOWED_ORIGINS: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
   OIDC_INTERNAL_ORIGINS: ${OIDC_INTERNAL_ORIGINS}
   LIVEKIT_URL: http://livekit:7880
-  LIVEKIT_PUBLIC_URL: ws://localhost:7880
+  LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:5173/media}
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+  MEDIA_GATEWAY_SECRET: ${MEDIA_GATEWAY_SECRET}
 
 services:
   postgres:
@@ -111,7 +112,6 @@ services:
     volumes: ["./.local/stack/livekit.json:/etc/livekit.json:ro"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
-      - "127.0.0.1:7880:7880"
       - "127.0.0.1:7881:7881"
       - "127.0.0.1:7882:7882/udp"
       - "127.0.0.1:3478:3478/udp"
@@ -175,6 +175,26 @@ services:
     restart: unless-stopped
     logging: *logs
 
+  media-proxy:
+    image: peer-pulse-media-proxy:local
+    build: { context: ., dockerfile: deploy/Dockerfile.media-proxy }
+    environment:
+      MEDIA_GATEWAY_SECRET: ${MEDIA_GATEWAY_SECRET}
+    ports: ["127.0.0.1:7880:8080"]
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/healthz]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logs
+
   web:
     image: peer-pulse-web:local
     build: { context: ., dockerfile: deploy/Dockerfile.web }
@@ -182,6 +202,7 @@ services:
     depends_on:
       api: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+      media-proxy: { condition: service_healthy }
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/healthz]
       interval: 5s
