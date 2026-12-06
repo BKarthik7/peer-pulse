@@ -36,35 +36,66 @@ async function pageFor(browser) {
     const url = new URL(socket.url());
     mask(url.searchParams.get('access_token'));
   });
-  await page.addInitScript(() => {
-    window.observedIceServers = [];
-    window.mediaConnections = [];
-    window.screenCaptures = [];
-    const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getDisplayMedia = async (options) => {
-      const stream = await capture(options);
-      window.screenCaptures.push(stream);
-      return stream;
-    };
-    const original = window.RTCPeerConnection;
-    const observe = (config) => {
-      for (const server of config?.iceServers ?? [])
-        window.observedIceServers.push(
-          ...(Array.isArray(server.urls) ? server.urls : [server.urls]),
-        );
-    };
-    window.RTCPeerConnection = class extends original {
-      constructor(configuration) {
-        observe(configuration);
-        super(configuration);
-        window.mediaConnections.push(this);
-      }
-      setConfiguration(configuration) {
-        observe(configuration);
-        return super.setConfiguration(configuration);
-      }
-    };
-  });
+  await page.addInitScript(
+    ({ forceRelay, forceTls }) => {
+      window.observedIceServers = [];
+      window.mediaConnections = [];
+      window.screenCaptures = [];
+      const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = async (options) => {
+        const stream = await capture(options);
+        window.screenCaptures.push(stream);
+        return stream;
+      };
+      const original = window.RTCPeerConnection;
+      const configure = (configuration) => {
+        if (!forceRelay) return configuration;
+        const restricted = { ...configuration, iceTransportPolicy: 'relay' };
+        if (forceTls && configuration?.iceServers)
+          restricted.iceServers = configuration.iceServers
+            .map((server) => ({
+              ...server,
+              urls: (Array.isArray(server.urls) ? server.urls : [server.urls]).filter((url) =>
+                url.startsWith('turns:'),
+              ),
+            }))
+            .filter((server) => server.urls.length > 0);
+        return restricted;
+      };
+      const observe = (config) => {
+        for (const server of config?.iceServers ?? [])
+          window.observedIceServers.push(
+            ...(Array.isArray(server.urls) ? server.urls : [server.urls]),
+          );
+      };
+      window.RTCPeerConnection = class extends original {
+        constructor(configuration) {
+          configuration = configure(configuration);
+          observe(configuration);
+          super(configuration);
+          this.peerPulseCandidates = [];
+          this.addEventListener('icecandidate', ({ candidate }) => {
+            if (candidate)
+              this.peerPulseCandidates.push({
+                type: candidate.type,
+                port: candidate.port,
+                protocol: candidate.protocol,
+              });
+          });
+          window.mediaConnections.push(this);
+        }
+        setConfiguration(configuration) {
+          configuration = configure(configuration);
+          observe(configuration);
+          return super.setConfiguration(configuration);
+        }
+      };
+    },
+    {
+      forceRelay: process.env.STACK_MEDIA_RELAY === '1',
+      forceTls: process.env.STACK_MEDIA_RELAY_TLS === '1',
+    },
+  );
   pages.push(page);
   return page;
 }
@@ -163,6 +194,49 @@ try {
     const video = document.querySelector('video[aria-label="Shared presentation screen"]');
     return video && video.videoWidth > 0 && video.readyState >= 2;
   });
+  if (process.env.STACK_MEDIA_RELAY === '1') {
+    for (const page of [teacher, peer]) {
+      await expect(async () => {
+        const types = await page.evaluate(async () => {
+          const types = [];
+          for (const connection of window.mediaConnections) {
+            if (connection.connectionState !== 'connected') continue;
+            if (connection.getConfiguration().iceTransportPolicy !== 'relay')
+              throw new Error('Forced relay policy was not retained');
+            const stats = await connection.getStats();
+            for (const transport of stats.values()) {
+              if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
+              const pair = stats.get(transport.selectedCandidatePairId);
+              const local = stats.get(pair.localCandidateId);
+              const gathered = connection.peerPulseCandidates;
+              // RFC 8445 7.2.5.3.1: a mapped peer-reflexive candidate keeps its
+              // original base. Embedded TURN can expose another local IP for
+              // the same allocation port; that still uses the relay transport.
+              types.push({
+                selected: local.candidateType,
+                onlyRelaysGathered:
+                  gathered.length > 0 && gathered.every((candidate) => candidate.type === 'relay'),
+                relayBase:
+                  local.candidateType === 'relay' ||
+                  (local.candidateType === 'prflx' &&
+                    gathered.some(
+                      (candidate) =>
+                        candidate.type === 'relay' &&
+                        candidate.port === local.port &&
+                        candidate.protocol === local.protocol,
+                    )),
+              });
+            }
+          }
+          return types;
+        });
+        assert(
+          types.length > 0 && types.every((type) => type.onlyRelaysGathered && type.relayBase),
+          `Screen playback must use the self-hosted TURN relay; selected transport types: ${JSON.stringify(types)}`,
+        );
+      }).toPass({ timeout: 10_000, intervals: [100, 250, 500] });
+    }
+  }
   assert.equal(await peer.evaluate(() => window.screenCaptures.length), 0);
   await teacher.getByRole('button', { name: 'Stop screen sharing', exact: true }).click();
   await teacher.waitForFunction(() =>
@@ -204,6 +278,68 @@ try {
     ),
     404,
   );
+  const cachedCookies = await peer.context().cookies(publicUrl);
+  const revoked = await peer.evaluate(
+    async ({ tenantId, sessionId }) => {
+      const base = `/api/tenants/${tenantId}`;
+      const authentication = await (await fetch(`${base}/auth/session`)).json();
+      const response = await fetch(`${base}/sessions/${sessionId}/media/access`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': authentication.csrfToken },
+        body: JSON.stringify({ connectionId: crypto.randomUUID() }),
+      });
+      if (response.status !== 201)
+        throw new Error('Expected a fresh media grant for revocation acceptance');
+      const grant = await response.json();
+      const socket = new URL(grant.serverUrl);
+      socket.pathname = socket.pathname.replace(/\/$/, '') + '/rtc';
+      socket.searchParams.set('access_token', grant.token);
+      const validate = new URL(socket);
+      validate.protocol = validate.protocol === 'wss:' ? 'https:' : 'http:';
+      validate.pathname += '/validate';
+      const before = (await fetch(validate)).status;
+      const logout = (
+        await fetch(`${base}/auth/session`, {
+          method: 'DELETE',
+          headers: { 'x-csrf-token': authentication.csrfToken },
+        })
+      ).status;
+      return { before, logout, socket: socket.href, validate: validate.href };
+    },
+    { tenantId: tenant.id, sessionId },
+  );
+  mask(new URL(revoked.socket).searchParams.get('access_token'));
+  assert.equal(revoked.before, 200, 'The proxy must accept the valid grant before revocation');
+  assert.equal(revoked.logout, 204);
+  // Retain both the old JWT and its old HttpOnly cookie, as an attacker could.
+  await peer.context().addCookies(cachedCookies);
+  assert.equal(
+    await peer.evaluate(async (url) => (await fetch(url)).status, revoked.validate),
+    403,
+  );
+  const reentry = await peer.evaluate(
+    (url) =>
+      new Promise((resolve) => {
+        const socket = new WebSocket(url);
+        const timeout = setTimeout(() => {
+          socket.close();
+          resolve('timeout');
+        }, 5000);
+        socket.onopen = () => {
+          clearTimeout(timeout);
+          socket.close();
+          resolve('opened');
+        };
+        socket.onerror = () => {
+          clearTimeout(timeout);
+          socket.close();
+          resolve('denied');
+        };
+      }),
+    revoked.socket,
+  );
+  assert.equal(reentry, 'denied', 'Revoked credentials must not establish a signaling WebSocket');
+  console.log('Cached JWT and cookie reentry was denied synchronously by the signaling proxy.');
   await teacher.getByRole('button', { name: 'Complete round', exact: true }).click();
   await teacher.getByRole('button', { name: 'Close session', exact: true }).click();
   await expect(teacher.getByText('Session completed', { exact: true })).toBeVisible();

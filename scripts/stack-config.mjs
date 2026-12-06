@@ -61,6 +61,7 @@ if (await exists(stateFile)) {
     sessionSecret: secret(),
     livekitKey: `pp-${randomUUID()}`,
     livekitSecret: secret(),
+    mediaGatewaySecret: secret(),
     keycloakAdminPassword: secret(),
     tenants: ['northlab', 'southlab'].map((slug) => ({
       id: randomUUID(),
@@ -77,6 +78,10 @@ if (await exists(stateFile)) {
     })),
   };
   await writeFile(stateFile, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+}
+if (!state.mediaGatewaySecret) {
+  state.mediaGatewaySecret = secret();
+  await writeFile(stateFile, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
 }
 const write = async (name, content, mode = 0o644) => {
   const path = resolve(directory, name);
@@ -177,9 +182,11 @@ const livekit = {
     // Gathering container-loopback candidates as well rewrites distinct sockets to
     // the same advertised address, allowing ICE to select an unreachable socket.
     enable_loopback_candidate: false,
+    // The embedded TURN server reaches the SFU through its actual local address.
+    advertise_internal_ip: true,
     stun_servers: ['127.0.0.1:3478'],
   },
-  turn: { enabled: true, udp_port: 3478, domain: 'localhost' },
+  turn: { enabled: true, udp_port: 3478, domain: 'localhost', allow_restricted_peer_cidrs: ['__PEERPULSE_MEDIA_LOCAL_IP__/32'] },
   webhook: { api_key: state.livekitKey, urls: ['http://api:3001/api/media/webhook'] },
   logging: { level: 'warn' },
 };
@@ -205,10 +212,11 @@ const app = {
   LOG_LEVEL: 'info',
   OIDC_ALLOWED_ORIGINS: state.keycloakUrl,
   OIDC_INTERNAL_ORIGINS: '{}',
-  LIVEKIT_URL: 'http://127.0.0.1:7880',
-  LIVEKIT_PUBLIC_URL: 'ws://localhost:7880',
+  LIVEKIT_URL: 'http://127.0.0.1:7883',
+  LIVEKIT_PUBLIC_URL: `${state.publicUrl.replace('http:', 'ws:')}/media`,
   LIVEKIT_API_KEY: state.livekitKey,
   LIVEKIT_API_SECRET: state.livekitSecret,
+  MEDIA_GATEWAY_SECRET: state.mediaGatewaySecret,
 };
 await write('application.env', env(app), 0o600);
 await write(
@@ -233,6 +241,8 @@ await write(
     SESSION_SECRET: state.sessionSecret,
     LIVEKIT_API_KEY: state.livekitKey,
     LIVEKIT_API_SECRET: state.livekitSecret,
+    LIVEKIT_PUBLIC_URL: `${state.publicUrl.replace('http:', 'ws:')}/media`,
+    MEDIA_GATEWAY_SECRET: state.mediaGatewaySecret,
     KEYCLOAK_ADMIN_PASSWORD: state.keycloakAdminPassword,
     OIDC_INTERNAL_ORIGINS: JSON.stringify({ [state.keycloakUrl]: 'http://keycloak:8080' }),
   }),

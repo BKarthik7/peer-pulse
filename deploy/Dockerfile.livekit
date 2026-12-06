@@ -1,0 +1,4 @@
+FROM livekit/livekit-server:v1.13.11
+COPY --chmod=0555 deploy/livekit-entrypoint.sh /usr/local/bin/peer-pulse-livekit
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/peer-pulse-livekit"]

@@ -1,0 +1,87 @@
+# Build and load the application images before installation. No hosted service is required.
+images:
+  api: peer-pulse-api:local
+  web: peer-pulse-web:local
+  mediaProxy: peer-pulse-media-proxy:local
+  keycloak: peer-pulse-keycloak:local
+  postgres: postgres:18.7-alpine
+  redis: redis:7.2.17-alpine
+  livekit: peer-pulse-livekit:local
+imagePullPolicy: IfNotPresent
+
+publicUrl: https://localhost:8443
+hostname: localhost
+gateway:
+  enabled: true
+  className: nginx
+  tlsSecret: peer-pulse-tls
+  namespace: nginx-gateway
+
+# Provision these separately. Secrets are never embedded in Helm values or release history.
+secrets:
+  api: peer-pulse-api
+  operator: peer-pulse-operator
+  postgres: peer-pulse-postgres
+  redis: peer-pulse-redis
+  keycloak: peer-pulse-keycloak
+  realms: peer-pulse-realms
+  livekit: peer-pulse-livekit
+  mediaProxy: peer-pulse-media-proxy
+  seed: peer-pulse-seed
+
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 150m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+web:
+  replicas: 2
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+mediaProxy:
+  replicas: 2
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+postgres:
+  storage: 8Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+redis:
+  storage: 1Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+keycloak:
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1536Mi }
+livekit:
+  # Explicit reachable address, without public STUN discovery. Kind maps the ports below.
+  nodeIp: 127.0.0.1
+  tcpPort: 30881
+  udpPort: 30882
+  turnUdpPort: 30478
+  turnTlsPort: 30549
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "2", memory: 1Gi }
+
+networkPolicy:
+  enabled: true
+  extraApiEgress: []
+
+# Run migration as a normal, observed Job before starting the API. Version the job
+# name for upgrades; an upgrade never deletes persistent data or reruns demo seeding.
+migrationRevision: "0018"
+developmentSeed: false

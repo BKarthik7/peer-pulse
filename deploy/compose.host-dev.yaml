@@ -2,3 +2,10 @@
 services:
   livekit:
     volumes: ["./.local/stack/livekit.host.json:/etc/livekit.json:ro"]
+    # Explicit host-development escape hatch for the server SDK. Do not use this
+    # override when validating the signaling boundary or deploying the application.
+    ports: ["127.0.0.1:7883:7880"]
+  media-proxy:
+    environment: { API_UPSTREAM: "host.docker.internal:3001" }
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: !reset {}

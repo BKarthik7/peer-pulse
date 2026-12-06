@@ -1,0 +1,7 @@
+apiVersion: v2
+name: peer-pulse
+description: Self-hosted multi-tenant presentation and peer evaluation workspace
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.34.0-0"

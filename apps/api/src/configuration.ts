@@ -18,6 +18,7 @@ export class AppConfiguration {
   readonly livekitPublicUrl: string;
   readonly livekitApiKey: string;
   readonly livekitApiSecret: string;
+  readonly mediaGatewaySecret: string;
 
   constructor(environment: NodeJS.ProcessEnv = process.env) {
     const mode = environment.NODE_ENV ?? 'development';
@@ -82,6 +83,8 @@ export class AppConfiguration {
     } catch {
       throw new Error('OIDC_INTERNAL_ORIGINS must map trusted public origins to explicit internal HTTP origins');
     }
+    this.mediaGatewaySecret = this.value(environment, 'MEDIA_GATEWAY_SECRET', '');
+    if (this.mediaGatewaySecret && !/^[A-Za-z0-9_-]{43,128}$/.test(this.mediaGatewaySecret)) throw new Error('MEDIA_GATEWAY_SECRET must be a deployment-specific base64url secret of at least 43 characters');
     Object.freeze(this);
   }
 

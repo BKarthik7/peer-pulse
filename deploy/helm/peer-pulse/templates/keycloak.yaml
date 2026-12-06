@@ -1,0 +1,74 @@
+{{- $name := include "pulse.name" . -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-keycloak
+spec:
+  selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: keycloak }
+  ports: [{ name: http, port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-keycloak
+  labels:
+    {{- include "pulse.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: keycloak }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: keycloak }
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: keycloak
+          image: {{ .Values.images.keycloak | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "pulse.security" . | nindent 12 }}
+          env:
+            - { name: KC_DB_URL, value: {{ printf "jdbc:postgresql://%s-postgres:5432/keycloak" $name | quote }} }
+            - { name: KC_DB_USERNAME, value: keycloak }
+            - { name: KC_HOSTNAME, value: {{ printf "%s/sso" .Values.publicUrl | quote }} }
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "false" }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_HTTP_RELATIVE_PATH, value: /sso }
+            - { name: KC_HTTP_MANAGEMENT_RELATIVE_PATH, value: / }
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: operator }
+            - { name: KC_LOG_CONSOLE_OUTPUT, value: json }
+          envFrom: [{ secretRef: { name: {{ .Values.secrets.keycloak }} } }]
+          ports: [{ name: http, containerPort: 8080 }, { name: management, containerPort: 9000 }]
+          startupProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 3
+            failureThreshold: 100
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health/live, port: management }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /opt/keycloak/data }
+            - { name: realms, mountPath: /opt/keycloak/data/import, readOnly: true }
+            - { name: temporary, mountPath: /tmp }
+      volumes:
+        - { name: data, emptyDir: { sizeLimit: 128Mi } }
+        - { name: temporary, emptyDir: { sizeLimit: 128Mi } }
+        - name: realms
+          secret: { secretName: {{ .Values.secrets.realms }}, defaultMode: 0440 }

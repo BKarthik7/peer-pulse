@@ -37,6 +37,9 @@ try {
   await run('docker', [...args, 'config', '--quiet']);
   await run('docker', [...args, 'up', '-d', '--build', '--wait', '--wait-timeout', '300']);
   await run(process.execPath, ['tests/stack-browser.mjs']);
+  process.env.STACK_MEDIA_RELAY = '1';
+  await run(process.execPath, ['tests/stack-browser.mjs']);
+  console.log('Forced self-hosted TURN screen playback passed.');
   console.log('Self-hosted stack validation passed.');
 } catch (error) {
   console.error('Self-hosted stack validation failed; collecting service diagnostics.');

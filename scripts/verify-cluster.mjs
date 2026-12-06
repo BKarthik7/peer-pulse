@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { access, mkdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { clusterUp, run } from './cluster.mjs';
+import { backupCluster } from './backup-cluster.mjs';
+
+const cluster = `peer-pulse-verify-${process.pid}`;
+const kind = resolve('.local/bin/kind');
+const kubectlBin = resolve('.local/bin/kubectl');
+const existing = (await run(kind, ['get', 'clusters'], { capture: true })).trim().split('\n');
+assert(!existing.includes(cluster), 'Validation must never reuse an existing cluster');
+let deployment;
+let trustedNickname;
+let trustDatabase;
+try {
+  deployment = await clusterUp({ cluster, skipBuild: true });
+  const { settings, kubectl } = deployment;
+  const select = (component) =>
+    `app.kubernetes.io/instance=${settings.release},app.kubernetes.io/component=${component}`;
+  const pods = async (component) =>
+    JSON.parse(
+      await kubectl(
+        ['get', 'pods', '-n', settings.namespace, '-l', select(component), '-o', 'json'],
+        { capture: true },
+      ),
+    ).items;
+  const web = (await pods('web'))[0].metadata.name;
+  const api = await pods('api');
+  assert.equal(api.length, 2, 'The installation must run two stateless API replicas');
+  for (const pod of api) {
+    await kubectl([
+      'exec',
+      '-n',
+      settings.namespace,
+      pod.metadata.name,
+      '--',
+      'node',
+      '-e',
+      `fetch('http://${settings.prefix}-livekit:7880',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))`,
+    ]);
+    assert(
+      !pod.spec.containers[0].envFrom.some(
+        (source) => source.secretRef?.name === 'peer-pulse-operator',
+      ),
+      'API pods must never receive migration credentials',
+    );
+  }
+  await kubectl([
+    'exec',
+    '-n',
+    settings.namespace,
+    web,
+    '--',
+    'wget',
+    '-q',
+    '-T',
+    '3',
+    '-O',
+    '/dev/null',
+    `http://${settings.prefix}-api:3001/api/ready`,
+  ]);
+  let denied = false;
+  try {
+    await kubectl([
+      'exec',
+      '-n',
+      settings.namespace,
+      web,
+      '--',
+      'wget',
+      '-q',
+      '-T',
+      '3',
+      '-O',
+      '/dev/null',
+      `http://${settings.prefix}-livekit:7880`,
+    ]);
+  } catch {
+    denied = true;
+  }
+  assert(denied, 'Calico must block raw SFU signaling from a web pod');
+  const service = JSON.parse(
+    await kubectl(
+      ['get', 'service', `${settings.prefix}-livekit`, '-n', settings.namespace, '-o', 'json'],
+      { capture: true },
+    ),
+  );
+  assert.equal(service.spec.type, 'ClusterIP');
+  assert(service.spec.ports.every((port) => !port.nodePort));
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    trustDatabase = `sql:${resolve(homedir(), '.pki/nssdb')}`;
+    await mkdir(resolve(homedir(), '.pki/nssdb'), { recursive: true });
+    let initialized = false;
+    try {
+      await access(resolve(homedir(), '.pki/nssdb/cert9.db'));
+      initialized = true;
+    } catch {}
+    if (!initialized) await run('certutil', ['-N', '--empty-password', '-d', trustDatabase]);
+    trustedNickname = cluster;
+    await run('certutil', [
+      '-A',
+      '-d',
+      trustDatabase,
+      '-n',
+      trustedNickname,
+      '-t',
+      'C,,',
+      '-i',
+      '.local/kubernetes/ca.crt',
+    ]);
+  }
+  const env = {
+    STACK_PUBLIC_URL: settings.publicUrl,
+    STACK_KEYCLOAK_URL: `${settings.publicUrl}/sso`,
+    NODE_EXTRA_CA_CERTS: resolve('.local/kubernetes/ca.crt'),
+    STACK_MEDIA_RELAY: '0',
+  };
+  await run(process.execPath, ['tests/stack-browser.mjs'], { env });
+  await run(process.execPath, ['tests/stack-browser.mjs'], {
+    env: { ...env, STACK_MEDIA_RELAY: '1', STACK_MEDIA_RELAY_TLS: '1' },
+  });
+  const backup = await backupCluster(deployment);
+  const listing = await kubectl(
+    [
+      'exec',
+      '-i',
+      '-n',
+      settings.namespace,
+      `${settings.prefix}-postgres-0`,
+      '--',
+      'pg_restore',
+      '--list',
+    ],
+    { input: await readFile(resolve(backup, 'peerpulse.dump')), capture: true },
+  );
+  assert(
+    listing.includes('TABLE DATA pulse evaluation_submissions'),
+    'The actual backup must contain persisted evaluations',
+  );
+  console.log(
+    'Kubernetes SSO, tenant workflows, private signaling, direct screen playback and TURN/TLS playback passed.',
+  );
+} catch (error) {
+  console.error(
+    'Kubernetes validation failed; collecting workload status and sanitized service logs.',
+  );
+  if (deployment) {
+    try {
+      await deployment.kubectl([
+        'get',
+        'pods,services,pvc,jobs',
+        '-n',
+        deployment.settings.namespace,
+        '-o',
+        'wide',
+      ]);
+      await deployment.kubectl([
+        'logs',
+        '-n',
+        deployment.settings.namespace,
+        '-l',
+        `app.kubernetes.io/instance=${deployment.settings.release}`,
+        '--all-containers',
+        '--prefix',
+        '--tail=60',
+        '--max-log-requests=20',
+      ]);
+      await deployment.kubectl([
+        'get',
+        'events',
+        '-n',
+        deployment.settings.namespace,
+        '--sort-by=.lastTimestamp',
+      ]);
+    } catch {}
+  } else {
+    try {
+      await run(kubectlBin, [
+        '--kubeconfig',
+        '.local/kubernetes/kubeconfig',
+        '--context',
+        `kind-${cluster}`,
+        'get',
+        'pods',
+        '-A',
+        '-o',
+        'wide',
+      ]);
+      await run(kubectlBin, [
+        '--kubeconfig',
+        '.local/kubernetes/kubeconfig',
+        '--context',
+        `kind-${cluster}`,
+        'get',
+        'events',
+        '-A',
+        '--sort-by=.lastTimestamp',
+      ]);
+      const settings = JSON.parse(await readFile('.local/kubernetes/deployment.json', 'utf8'));
+      await run(kubectlBin, [
+        '--kubeconfig',
+        '.local/kubernetes/kubeconfig',
+        '--context',
+        `kind-${cluster}`,
+        'logs',
+        '-n',
+        settings.namespace,
+        '-l',
+        `app.kubernetes.io/instance=${settings.release}`,
+        '--all-containers',
+        '--prefix',
+        '--tail=60',
+        '--max-log-requests=20',
+      ]);
+    } catch {}
+  }
+  console.error(error instanceof Error ? error.message : 'Cluster validation failed');
+  process.exitCode = 1;
+} finally {
+  if (trustedNickname) {
+    try {
+      await run('certutil', ['-D', '-d', trustDatabase, '-n', trustedNickname]);
+    } catch {
+      process.exitCode = 1;
+    }
+  }
+  // Only this newly created validation cluster is disposable. Developer clusters/PVCs are untouched.
+  try {
+    await run(kind, ['delete', 'cluster', '--name', cluster]);
+  } catch {
+    process.exitCode = 1;
+  }
+}
