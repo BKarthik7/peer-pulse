@@ -5,6 +5,7 @@ import { ProjectModule } from './project.controller.js';
 import { MeetingRepository } from './meeting.repository.js';
 import { MeetingService } from './meeting.service.js';
 import { parseInput, uuidSchema } from './validation.js';
+import { OutboxModule } from './outbox.module.js';
 
 const revision = z.number().int().min(0).max(2_147_483_646);
 const createInput = z.object({ id: uuidSchema, title: z.string().trim().min(1).max(200) }).strict();
@@ -54,5 +55,5 @@ export class MeetingController {
   }
 }
 
-@Module({ imports: [AuthorizationModule, ProjectModule], controllers: [MeetingController], providers: [MeetingRepository, MeetingService], exports: [MeetingRepository, MeetingService] })
+@Module({ imports: [AuthorizationModule, ProjectModule, OutboxModule], controllers: [MeetingController], providers: [MeetingRepository, MeetingService], exports: [MeetingRepository, MeetingService] })
 export class MeetingModule {}

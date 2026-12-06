@@ -23,7 +23,7 @@ The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, Live
 
 ## Run the workspace
 
-Use Node.js 24 LTS, then install and check the workspace.
+Use Node.js 24 LTS and install Redis locally (`sudo apt-get install redis-server` on Ubuntu), then install and check the workspace.
 
 ```sh
 npm ci
@@ -35,6 +35,8 @@ npm run build
 Start the API with `npm run dev:api` and the frontend in a second terminal with `npm run dev:web`. The frontend proxies `/api` and `/auth` to the API on port 3001. The health endpoint is `GET /api/health`.
 
 Tests launch an isolated PostgreSQL 18 process using development-only binaries, or use an explicitly configured `TEST_DATABASE_URL`. Migrations run with the separate owner connection in `MIGRATION_DATABASE_URL` using `npm run db:migrate`. Every API database operation assumes the restricted `peerpulse_app` role inside a transaction. The login used by `DATABASE_URL` must be permitted to assume that role.
+
+Tests also launch an isolated, password-protected Redis process on a temporary loopback port. Set `REDIS_SERVER_BIN` to a Redis executable outside `PATH`, or use a dedicated `TEST_REDIS_URL`. Test Redis data must be disposable. Application event workers run by default outside tests and can be disabled with `OUTBOX_WORKER_ENABLED=false`. Failed delivery stays in PostgreSQL for retry. Each tenant has a bounded Redis event stream and a fanout channel. Reconnecting clients recover authoritative state from session snapshots.
 
 Institution sign-in begins at `/auth/<institution-slug>/start`. A verified OIDC callback creates an HttpOnly institution-specific cookie and redirects to `/t/<institution-slug>`. Login sessions expire after eight hours or thirty minutes of inactivity. `GET /api/tenants/<tenant-id>/auth/session` returns current permissions and a CSRF token. State-changing requests require the configured public origin and the `x-csrf-token` header. `DELETE` on the same session endpoint logs out.
 

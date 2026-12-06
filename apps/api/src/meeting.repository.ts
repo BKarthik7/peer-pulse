@@ -9,6 +9,7 @@ import { auditEvents, memberships } from './schema.js';
 import { meetingSessions, presentationRounds, type MeetingRecord, type RoundRecord } from './meeting.schema.js';
 import { MeetingState, type MeetingAction, type RoundAction } from './meeting-state.js';
 import { ApiError } from './errors.js';
+import { OutboxRepository } from './outbox.repository.js';
 
 export interface CreateMeeting { id: string; title: string }
 export interface QueueRound { id: string; teamId: string; presentationSeconds: number; evaluationSeconds: number; expectedRevision: number }
@@ -16,7 +17,7 @@ interface CurrentMeeting { session: MeetingRecord; rounds: RoundRecord[]; now: D
 
 @Injectable()
 export class MeetingRepository {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ProjectRepository) private readonly projects: ProjectRepository) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ProjectRepository) private readonly projects: ProjectRepository, @Inject(OutboxRepository) private readonly outbox: OutboxRepository) {}
 
   list(principal: Principal, projectId: string) {
     return this.database.tenant(principal.tenantId, async db => {
@@ -110,10 +111,24 @@ export class MeetingRepository {
     const rows = await db.select().from(meetingSessions).where(this.sessionWhere(principal.tenantId, sessionId)).for('update');
     if (!rows[0]) throw new ApiError('SESSION_NOT_FOUND', 404, 'The session was not found.');
     await this.projects.getIn(db, principal, rows[0].projectId);
-    const rounds = await db.select().from(presentationRounds).where(and(eq(presentationRounds.tenantId, principal.tenantId), eq(presentationRounds.sessionId, sessionId))).orderBy(asc(presentationRounds.position));
-    const current = { session: rows[0], rounds, now: await this.databaseTime(db) };
+    return this.advanceIn(db, rows[0]);
+  }
+
+  async advanceDue(tenantId: string): Promise<void> {
+    const due = await this.database.tenant(tenantId, db => db.select({ id: meetingSessions.id }).from(meetingSessions).where(and(eq(meetingSessions.tenantId, tenantId), eq(meetingSessions.status, 'live'), sql`exists(select 1 from pulse.presentation_rounds r where r.tenant_id=${meetingSessions.tenantId} and r.session_id=${meetingSessions.id} and ((r.status='presenting' and r.presentation_deadline<=clock_timestamp()) or (r.status='evaluating' and r.evaluation_deadline<=clock_timestamp())))`)).orderBy(asc(meetingSessions.id)).limit(20));
+    for (const { id } of due) {
+      await this.database.tenant(tenantId, async db => {
+        const rows = await db.select().from(meetingSessions).where(this.sessionWhere(tenantId, id)).for('update', { skipLocked: true });
+        if (rows[0]) await this.advanceIn(db, rows[0]);
+      });
+    }
+  }
+
+  private async advanceIn(db: TenantDatabase, session: MeetingRecord): Promise<CurrentMeeting> {
+    const rounds = await db.select().from(presentationRounds).where(and(eq(presentationRounds.tenantId, session.tenantId), eq(presentationRounds.sessionId, session.id))).orderBy(asc(presentationRounds.position));
+    const current = { session, rounds, now: await this.databaseTime(db) };
     for (const change of new MeetingState(current.session, rounds).due(current.now)) {
-      await db.update(presentationRounds).set(change.patch).where(this.roundWhere(principal.tenantId, sessionId, change.roundId));
+      await db.update(presentationRounds).set(change.patch).where(this.roundWhere(session.tenantId, session.id, change.roundId));
       Object.assign(rounds.find(round => round.id === change.roundId)!, change.patch);
       await this.bump(db, current, change.event, undefined, change.roundId);
     }
@@ -125,8 +140,9 @@ export class MeetingRepository {
     await this.audit(db, current.session, event, actorId, roundId);
   }
 
-  private audit(db: TenantDatabase, session: MeetingRecord, event: string, actorId?: string, roundId?: string) {
-    return db.insert(auditEvents).values({ tenantId: session.tenantId, actorId, subjectId: session.id, event, traceId: currentLogContext()?.traceId, details: { revision: session.revision, roundId } });
+  private async audit(db: TenantDatabase, session: MeetingRecord, event: string, actorId?: string, roundId?: string) {
+    await db.insert(auditEvents).values({ tenantId: session.tenantId, actorId, subjectId: session.id, event, traceId: currentLogContext()?.traceId, details: { revision: session.revision, roundId } });
+    await this.outbox.append(db, session.tenantId, session.id, session.revision, event);
   }
 
   private async databaseTime(db: TenantDatabase): Promise<Date> {
