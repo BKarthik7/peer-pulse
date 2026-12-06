@@ -29,7 +29,9 @@ const origin = (value) => {
     url.search ||
     url.hash
   )
-    throw new Error('Use a loopback HTTP origin without credentials or a path. TLS belongs to the deployment charts.');
+    throw new Error(
+      'Use a loopback HTTP origin without credentials or a path. TLS belongs to the deployment charts.',
+    );
   if (!['localhost', '127.0.0.1'].includes(url.hostname))
     throw new Error(
       'The development stack binds to loopback. Use deployment charts for other hosts.',
@@ -78,7 +80,8 @@ if (await exists(stateFile)) {
 }
 const write = async (name, content, mode = 0o644) => {
   const path = resolve(directory, name);
-  if (!path.startsWith(directory + '/')) throw new Error('Configuration output must remain inside the local stack directory');
+  if (!path.startsWith(directory + '/'))
+    throw new Error('Configuration output must remain inside the local stack directory');
   await writeFile(path, content, { mode });
   await chmod(path, mode);
 };
@@ -92,7 +95,8 @@ const seed = { tenants: [] };
 let credentials = 'PeerPulse local development accounts. Keep this file private.\n\n';
 credentials += `Keycloak operator: ${state.keycloakUrl}/admin\nUsername: operator\nPassword: ${state.keycloakAdminPassword}\n\n`;
 for (const tenant of state.tenants) {
-  if (!/^[a-z][a-z0-9-]{0,62}$/.test(tenant.slug)) throw new Error('Invalid local institution slug');
+  if (!/^[a-z][a-z0-9-]{0,62}$/.test(tenant.slug))
+    throw new Error('Invalid local institution slug');
   const issuer = `${state.keycloakUrl}/realms/${tenant.slug}`;
   seed.tenants.push({
     id: tenant.id,
@@ -165,7 +169,13 @@ const livekit = {
   keys: { [state.livekitKey]: state.livekitSecret },
   redis: { address: 'redis:6379', password: state.redisPassword },
   room: { max_participants: 500, empty_timeout: 120, departure_timeout: 30 },
-  rtc: { tcp_port: 7881, udp_port: 7882, use_external_ip: false, enable_loopback_candidate: true, stun_servers: ['127.0.0.1:3478'] },
+  rtc: {
+    tcp_port: 7881,
+    udp_port: 7882,
+    use_external_ip: false,
+    enable_loopback_candidate: true,
+    stun_servers: ['127.0.0.1:3478'],
+  },
   turn: { enabled: true, udp_port: 3478, domain: 'localhost' },
   webhook: { api_key: state.livekitKey, urls: ['http://api:3001/api/media/webhook'] },
   logging: { level: 'warn' },

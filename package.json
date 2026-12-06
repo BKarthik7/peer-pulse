@@ -15,7 +15,7 @@
     }
   },
   "scripts": {
-    "db:migrate": "npm run build:packages && npm run build -w @peer-pulse/api && node apps/api/dist/migrate.js",
+    "db:migrate": "npm run build:packages && npm run build -w @peer-pulse/api && node --env-file-if-exists=.local/stack/operator.env apps/api/dist/migrate.js",
     "build:packages": "npm run build -w @peer-pulse/contracts && npm run build -w @peer-pulse/logging",
     "build": "npm run build:packages && npm run build -w @peer-pulse/api && npm run build -w @peer-pulse/web",
     "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present && tsc -p tsconfig.tests.json",
