@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { InstitutionView, LoginSessionView } from '@peer-pulse/contracts';
 import { ApiRequestError } from './api-request-error';
 import { describeError, readJson, TenantApi } from './tenant-api';
@@ -7,7 +7,9 @@ import { Field, Notice } from './ui';
 import { useAction } from './hooks';
 import { AcademicWorkspace } from './academic-workspace';
 import { MembersPanel } from './members-panel';
-import { SessionPage } from './session-page';
+const SessionPage = lazy(() =>
+  import('./session-page').then((module) => ({ default: module.SessionPage })),
+);
 
 export function App() {
   const route = /^\/t\/([^/]+)(?:\/sessions\/([a-f0-9-]+))?\/?$/i.exec(location.pathname);
@@ -247,7 +249,9 @@ function SignedIn({
           <Notice error={authError || action.error} />
           <div key={login.principal.role}>
             {sessionId ? (
-              <SessionPage sessionId={sessionId} />
+              <Suspense fallback={<p role="status">Opening your session…</p>}>
+                <SessionPage sessionId={sessionId} />
+              </Suspense>
             ) : staff && tab === 'members' ? (
               <MembersPanel />
             ) : (

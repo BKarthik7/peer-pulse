@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { MeetingSnapshotView, PresenceView, TeamView } from '@peer-pulse/contracts';
 import { useWorkspace } from './workspace-context';
 import { useAction, useCreationId, useData } from './hooks';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import { LiveSessionClient } from './live-session-client';
 import { EvaluationPanel, ResultsPanel } from './evaluation-panel';
-import { LiveRoom } from './live-room';
+const LiveRoom = lazy(() => import('./live-room').then((module) => ({ default: module.LiveRoom })));
 
 export function SessionPage({ sessionId }: { sessionId: string }) {
   const { api } = useWorkspace();
@@ -29,7 +29,7 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
   const [accessEnded, setAccessEnded] = useState(false);
   const [liveError, setLiveError] = useState('');
   const [copied, setCopied] = useState(false);
-  const client = useRef<LiveSessionClient>();
+  const client = useRef<LiveSessionClient | undefined>(undefined);
   const clockOffset = useRef(Date.parse(initial.serverTime) - Date.now());
   const [now, setNow] = useState(Date.now());
   const teams = useData(
@@ -202,13 +202,15 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
             </section>
           )}
           {['lobby', 'live'].includes(snapshot.status) && (
-            <LiveRoom
-              sessionId={snapshot.id}
-              revision={snapshot.revision}
-              live={snapshot.status === 'live'}
-              eligible={host || !!active?.presenterIds.includes(login.principal.userId)}
-              host={host}
-            />
+            <Suspense fallback={<p role="status">Preparing session media…</p>}>
+              <LiveRoom
+                sessionId={snapshot.id}
+                revision={snapshot.revision}
+                live={snapshot.status === 'live'}
+                eligible={host || !!active?.presenterIds.includes(login.principal.userId)}
+                host={host}
+              />
+            </Suspense>
           )}
           <section className="card">
             <h3>Presentation order</h3>

@@ -50,6 +50,14 @@ export function RubricEditor({ projectId }: { projectId: string }) {
       criteria: previous.criteria.map((item) => (item.id === id ? { ...item, ...patch } : item)),
     }));
   const editable = login.principal.role !== 'peer';
+  if (!editable && !latest)
+    return (
+      <section className="card">
+        <h3>Evaluation rubric</h3>
+        <LoadState {...history} retry={history.reload} />
+        {!history.loading && <p>No rubric has been published for this project yet.</p>}
+      </section>
+    );
   return (
     <section className="card">
       <h3>Evaluation rubric</h3>

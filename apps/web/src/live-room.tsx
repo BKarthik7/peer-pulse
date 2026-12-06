@@ -9,7 +9,7 @@ import {
 import type { MediaCapabilitiesView } from '@peer-pulse/contracts';
 import { useWorkspace } from './workspace-context';
 import { useAction, useData } from './hooks';
-import { Field, LoadState, Notice } from './ui';
+import { LoadState, Notice } from './ui';
 import { MediaRoomSession, type MediaRoomStatus } from './media-room-session';
 import { ScreenShare, type ScreenShareStatus } from './screen-share';
 import { ScreenPermissionApi } from './screen-permission-api';
