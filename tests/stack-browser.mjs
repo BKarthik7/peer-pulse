@@ -170,22 +170,27 @@ try {
   });
   if (process.env.STACK_MEDIA_RELAY === '1') {
     for (const page of [teacher, peer]) {
-      const types = await page.evaluate(async () => {
-        const types = [];
-        for (const connection of window.mediaConnections) {
-          const stats = await connection.getStats();
-          for (const transport of stats.values()) {
-            if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
-            const pair = stats.get(transport.selectedCandidatePairId);
-            types.push(stats.get(pair.localCandidateId).candidateType);
+      await expect(async () => {
+        const types = await page.evaluate(async () => {
+          const types = [];
+          for (const connection of window.mediaConnections) {
+            if (connection.connectionState !== 'connected') continue;
+            if (connection.getConfiguration().iceTransportPolicy !== 'relay')
+              throw new Error('Forced relay policy was not retained');
+            const stats = await connection.getStats();
+            for (const transport of stats.values()) {
+              if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
+              const pair = stats.get(transport.selectedCandidatePairId);
+              types.push(stats.get(pair.localCandidateId).candidateType);
+            }
           }
-        }
-        return types;
-      });
-      assert(
-        types.length > 0 && types.every((type) => type === 'relay'),
-        'Screen playback must use the self-hosted TURN relay',
-      );
+          return types;
+        });
+        assert(
+          types.length > 0 && types.every((type) => type === 'relay'),
+          `Screen playback must use the self-hosted TURN relay; selected transport types: ${JSON.stringify(types)}`,
+        );
+      }).toPass({ timeout: 10_000, intervals: [100, 250, 500] });
     }
   }
   assert.equal(await peer.evaluate(() => window.screenCaptures.length), 0);
