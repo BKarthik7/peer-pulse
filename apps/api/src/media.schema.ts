@@ -1,4 +1,4 @@
-import { boolean, foreignKey, integer, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, foreignKey, integer, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { loginSessions, memberships, pulse, tenants } from './schema.js';
 import { meetingSessions } from './meeting.schema.js';
 
@@ -9,6 +9,7 @@ export const mediaConnections = pulse.table('media_connections', {
   screenRequested: boolean('screen_requested').notNull().default(false),
 }, table => [
   primaryKey({ columns: [table.tenantId, table.id] }),
+  unique('media_connection_session').on(table.tenantId, table.id, table.sessionId),
   foreignKey({ columns: [table.tenantId, table.sessionId], foreignColumns: [meetingSessions.tenantId, meetingSessions.id] }).onDelete('cascade'),
   foreignKey({ columns: [table.tenantId, table.loginSessionId], foreignColumns: [loginSessions.tenantId, loginSessions.id] }).onDelete('cascade'),
   foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [memberships.tenantId, memberships.userId] }),
