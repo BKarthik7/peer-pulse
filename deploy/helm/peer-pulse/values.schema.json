@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["publicUrl", "hostname", "images", "secrets", "api", "web", "mediaProxy", "livekit"],
+  "properties": {
+    "publicUrl": { "type": "string", "pattern": "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" },
+    "hostname": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.-]*$" },
+    "imagePullPolicy": { "enum": ["IfNotPresent", "Always", "Never"] },
+    "images": {
+      "type": "object",
+      "required": ["api", "web", "mediaProxy", "postgres", "redis", "livekit", "keycloak"],
+      "additionalProperties": { "type": "string", "minLength": 3 }
+    },
+    "secrets": {
+      "type": "object",
+      "required": ["api", "operator", "postgres", "redis", "livekit", "keycloak", "realms", "mediaProxy", "seed"],
+      "additionalProperties": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", "maxLength": 253 }
+    },
+    "api": { "$ref": "#/definitions/replicated" },
+    "web": { "$ref": "#/definitions/replicated" },
+    "mediaProxy": { "$ref": "#/definitions/replicated" },
+    "livekit": {
+      "type": "object",
+      "required": ["nodeIp", "tcpPort", "udpPort", "turnUdpPort", "turnTlsPort"],
+      "properties": {
+        "nodeIp": { "type": "string", "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$" },
+        "tcpPort": { "$ref": "#/definitions/nodePort" },
+        "udpPort": { "$ref": "#/definitions/nodePort" },
+        "turnUdpPort": { "$ref": "#/definitions/nodePort" },
+        "turnTlsPort": { "$ref": "#/definitions/nodePort" }
+      }
+    },
+    "developmentSeed": { "type": "boolean" },
+    "migrationRevision": { "type": "string", "pattern": "^[a-z0-9-]{1,16}$" },
+    "networkPolicy": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" }, "extraApiEgress": { "type": "array", "items": { "type": "object" } } }
+    }
+  },
+  "definitions": {
+    "replicated": { "type": "object", "required": ["replicas", "resources"], "properties": { "replicas": { "type": "integer", "minimum": 1, "maximum": 8 } } },
+    "nodePort": { "type": "integer", "minimum": 30000, "maximum": 32767 }
+  }
+}

@@ -1,0 +1,12 @@
+{{- $url := urlParse .Values.publicUrl -}}
+{{- $host := first (splitList ":" $url.host) -}}
+{{- if ne $host .Values.hostname -}}
+{{- fail "hostname must match publicUrl" -}}
+{{- end -}}
+{{- $ports := list .Values.livekit.tcpPort .Values.livekit.udpPort .Values.livekit.turnUdpPort .Values.livekit.turnTlsPort -}}
+{{- if ne (len $ports) (len (uniq $ports)) -}}
+{{- fail "Use distinct RTC and TURN NodePorts so port mappings remain unambiguous" -}}
+{{- end -}}
+{{- if and .Values.api.autoscaling.enabled (lt (int .Values.api.autoscaling.maxReplicas) (int .Values.api.autoscaling.minReplicas)) -}}
+{{- fail "api.autoscaling.maxReplicas must be at least minReplicas" -}}
+{{- end -}}
