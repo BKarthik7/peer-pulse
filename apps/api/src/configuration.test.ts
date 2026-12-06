@@ -46,3 +46,13 @@ it('validates self-hosted media endpoints and signing secrets', () => {
   const config = new AppConfiguration({ LIVEKIT_URL: 'http://livekit:7880', LIVEKIT_PUBLIC_URL: 'wss://media.example.test' });
   expect(config.livekitPublicUrl).toBe('wss://media.example.test/');
 });
+
+it('accepts only explicit immutable internal mappings from trusted public OIDC origins', () => {
+  const settings = { OIDC_ALLOWED_ORIGINS: 'https://sso.example.test' };
+  const config = new AppConfiguration({ ...settings, OIDC_INTERNAL_ORIGINS: '{"https://sso.example.test":"http://keycloak:8080"}' });
+  expect(config.oidcInternalOrigins).toEqual({ 'https://sso.example.test': 'http://keycloak:8080' });
+  expect(Object.isFrozen(config.oidcInternalOrigins)).toBe(true);
+  for (const value of ['[]', 'null', 'invalid', '{"https://untrusted.test":"http://keycloak:8080"}', '{"https://sso.example.test/realm":"http://keycloak:8080"}', '{"https://sso.example.test":"http://user:password@keycloak:8080"}', '{"https://sso.example.test":"file:///etc/passwd"}', '{"https://sso.example.test":"http://keycloak:8080/realm"}', '{"https://sso.example.test":"http://keycloak:8080?target=elsewhere"}', '{"https://sso.example.test":"http://keycloak:8080#fragment"}']) {
+    expect(() => new AppConfiguration({ ...settings, OIDC_INTERNAL_ORIGINS: value })).toThrow('OIDC_INTERNAL_ORIGINS');
+  }
+});

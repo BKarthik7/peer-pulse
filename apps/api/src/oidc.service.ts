@@ -142,6 +142,7 @@ export class OidcService {
       // Assigning host/protocol also keeps a leading // path from escaping the target.
       url.protocol = target.protocol;
       url.host = target.host;
+      url.port = target.port;
     }
     return url;
   }

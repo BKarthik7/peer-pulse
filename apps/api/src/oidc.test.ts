@@ -192,3 +192,43 @@ it('rejects untrusted discovered endpoints before contacting them', async () => 
     provider.untrustedJwks = false;
   }
 });
+
+it('uses an internal transport origin without accepting a changed signed issuer', async () => {
+  const mappedProvider = new TestIdentityProvider();
+  await mappedProvider.start();
+  const internal = mappedProvider.origin;
+  mappedProvider.origin = 'http://canonical-sso.invalid:65534';
+  const mappedTenant = randomUUID();
+  const mappedSlug = `mapped-${mappedTenant}`;
+  const mappedUser = randomUUID();
+  const mappedSubject = randomUUID();
+  let mappedApp: INestApplication | undefined;
+  try {
+    await owner.query("INSERT INTO pulse.tenants(id,slug,name,oidc_issuer,oidc_client_id) VALUES($1,$2,'Mapped institution',$3,'peerpulse')", [mappedTenant, mappedSlug, mappedProvider.origin]);
+    await owner.query("INSERT INTO pulse.identities(id,issuer,subject,display_name) VALUES($1,$2,$3,'Mapped teacher')", [mappedUser, mappedProvider.origin, mappedSubject]);
+    await owner.query("INSERT INTO pulse.memberships(tenant_id,user_id,role) VALUES($1,$2,'teacher')", [mappedTenant, mappedUser]);
+    vi.stubEnv('OIDC_ALLOWED_ORIGINS', mappedProvider.origin);
+    vi.stubEnv('OIDC_INTERNAL_ORIGINS', JSON.stringify({ [mappedProvider.origin]: internal }));
+    mappedApp = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+    await mappedApp.listen(0, '127.0.0.1');
+    const url = await mappedApp.getUrl();
+    for (const fault of [undefined, 'issuer'] as const) {
+      const start = await fetch(`${url}/auth/${mappedSlug}/start`, { redirect: 'manual' });
+      expect(start.status).toBe(302);
+      const authorization = new URL(start.headers.get('location')!);
+      expect(authorization.origin).toBe(mappedProvider.origin);
+      const code = mappedProvider.issue(authorization, mappedSubject, fault);
+      const query = new URLSearchParams({ code, state: authorization.searchParams.get('state')! });
+      const response = await fetch(`${url}/auth/${mappedSlug}/callback?${query}`, { redirect: 'manual', headers: { cookie: start.headers.get('set-cookie')!.split(';')[0]! } });
+      expect(response.status).toBe(fault ? 401 : 302);
+      if (!fault) expect(response.headers.get('set-cookie')).toContain('HttpOnly');
+    }
+  } finally {
+    await mappedApp?.close();
+    await mappedProvider.stop();
+    await owner.query('DELETE FROM pulse.tenants WHERE id=$1', [mappedTenant]);
+    await owner.query('DELETE FROM pulse.identities WHERE id=$1', [mappedUser]);
+    vi.stubEnv('OIDC_ALLOWED_ORIGINS', provider.origin);
+    vi.stubEnv('OIDC_INTERNAL_ORIGINS', '{}');
+  }
+});
