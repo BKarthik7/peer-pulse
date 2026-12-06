@@ -257,6 +257,13 @@ try {
         'peer-pulse-observability',
       ]);
       await deployment.kubectl([
+        'get',
+        'events',
+        '-n',
+        'peer-pulse-observability',
+        '--sort-by=.lastTimestamp',
+      ]);
+      await deployment.kubectl([
         'logs',
         '-n',
         'peer-pulse-observability',
