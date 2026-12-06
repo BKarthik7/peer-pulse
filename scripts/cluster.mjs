@@ -76,7 +76,13 @@ export async function clusterUp({ cluster = 'peer-pulse', skipBuild = false, ...
       [settings.turnUdpPort, 'UDP'],
       [settings.turnTlsPort, 'TCP'],
     ])
-      mappings.push({ containerPort: port, hostPort: port, protocol, listenAddress: '127.0.0.1' });
+      // Embedded LiveKit always advertises TURN/TLS on 443, independent of its listener.
+      mappings.push({
+        containerPort: port,
+        hostPort: port === settings.turnTlsPort ? 443 : port,
+        protocol,
+        listenAddress: '127.0.0.1',
+      });
     const config = {
       kind: 'Cluster',
       apiVersion: 'kind.x-k8s.io/v1alpha4',
