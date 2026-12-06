@@ -8,10 +8,11 @@ import { ApiError } from './errors.js';
 import type { SessionAuthentication } from './login-session.service.js';
 import { uuidSchema } from './validation.js';
 import { MeetingRepository } from './meeting.repository.js';
+import { MediaInventoryService } from './media-inventory.service.js';
 
 @Injectable()
 export class MediaService {
-  constructor(@Inject(MediaRepository) private readonly repository: MediaRepository, @Inject(MediaControl) private readonly control: MediaControl, @Inject(RedisService) private readonly redis: RedisService, @Inject(MeetingRepository) private readonly meetings: MeetingRepository, @Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
+  constructor(@Inject(MediaRepository) private readonly repository: MediaRepository, @Inject(MediaControl) private readonly control: MediaControl, @Inject(RedisService) private readonly redis: RedisService, @Inject(MeetingRepository) private readonly meetings: MeetingRepository, @Inject(StructuredLogger) private readonly logger: StructuredLogger, @Inject(MediaInventoryService) private readonly inventory: MediaInventoryService) {}
 
   async access(authentication: SessionAuthentication, sessionId: string, connectionId: string) {
     const client = await this.redis.ready();
@@ -43,7 +44,10 @@ export class MediaService {
   }
 
   async reconcileTenant(tenantId: string): Promise<void> {
-    await this.repository.review(tenantId);
+    let reviewed: ReadonlySet<string> = new Set();
+    try { reviewed = await this.inventory.reviewTenant(tenantId); }
+    catch (error) { this.logger.failure(error, { dependency: 'livekit', operation: 'media.inventory' }); }
+    await this.repository.review(tenantId, reviewed);
     await this.drain(tenantId);
   }
 
