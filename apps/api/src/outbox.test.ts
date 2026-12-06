@@ -147,7 +147,7 @@ it('retains failed delivery with backoff and recovers through a replacement work
   const unavailable = await createApplication(true);
   vi.stubEnv('REDIS_URL', inject('redisUrl'));
   try {
-    await unavailable.get(OutboxWorker).runOnce();
+    await unavailable.get(OutboxWorker).runTenant(tenantId);
   } finally {
     await unavailable.close();
   }
@@ -158,7 +158,7 @@ it('retains failed delivery with backoff and recovers through a replacement work
   expect(failed.available_at.getTime()).toBeGreaterThan(failed.created_at.getTime());
   expect(await repository.claim(tenantId)).toEqual([]);
   await owner.query("UPDATE pulse.event_outbox SET available_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1", [tenantId]);
-  await secondApp.get(OutboxWorker).runOnce();
+  await secondApp.get(OutboxWorker).runTenant(tenantId);
   const delivered = (await owner.query('SELECT * FROM pulse.event_outbox WHERE tenant_id=$1', [tenantId])).rows[0];
   expect(delivered.delivered_at).toBeInstanceOf(Date);
   expect(delivered.attempts).toBe(2);
@@ -175,7 +175,9 @@ it('keeps claims, database policies, Redis streams, and fanout scoped to their t
   const events = await repository.claim(tenantId);
   expect(events.every(event => event.tenantId === tenantId)).toBe(true);
   await app.get(EventPublisher).publish(events[0]!);
-  const payload = JSON.parse((await redis.xRange(stream, '-', '+'))[0]!.message.event!);
+  const serialized = (await redis.xRange(stream, '-', '+'))?.[0]?.message.event;
+  if (!serialized) throw new Error('Expected a serialized event in the tenant stream');
+  const payload = JSON.parse(serialized);
   expect(payload).toMatchObject({ tenantId, id: events[0]!.id, type: 'session.created' });
   expect(await redis.xLen(`pulse:{${otherTenantId}}:events`)).toBe(0);
 });
@@ -185,7 +187,7 @@ it('advances expired rounds in a worker without a client snapshot request', asyn
   const roundId = randomUUID();
   await owner.query("INSERT INTO pulse.meeting_sessions(tenant_id,id,project_id,title,status,created_by) VALUES($1,$2,$3,'Expired','live',$4)", [tenantId, id, projectId, userId]);
   await owner.query("INSERT INTO pulse.presentation_rounds(tenant_id,id,session_id,project_id,team_id,position,status,presentation_seconds,evaluation_seconds,started_at,presentation_deadline) VALUES($1,$2,$3,$4,$5,1,'presenting',30,30,clock_timestamp()-interval '150 seconds',clock_timestamp()-interval '100 seconds')", [tenantId, roundId, id, projectId, teamId]);
-  await app.get(OutboxWorker).runOnce();
+  await app.get(OutboxWorker).runTenant(tenantId);
   const round = (await owner.query('SELECT status FROM pulse.presentation_rounds WHERE tenant_id=$1 AND id=$2', [tenantId, roundId])).rows[0];
   expect(round.status).toBe('completed');
   const session = (await owner.query('SELECT revision FROM pulse.meeting_sessions WHERE tenant_id=$1 AND id=$2', [tenantId, id])).rows[0];
@@ -203,6 +205,7 @@ it('runs delivery from the application lifecycle and fans out a committed HTTP e
   await subscriber.subscribe(`pulse:{${tenantId}}:fanout`, message => messages.push(JSON.parse(message)));
   vi.stubEnv('OUTBOX_WORKER_ENABLED', 'true');
   const automatic = await createApplication(true);
+  const tenantRegistry = vi.spyOn(automatic.get(OutboxRepository), 'tenantIds').mockResolvedValue([tenantId]);
   vi.stubEnv('OUTBOX_WORKER_ENABLED', 'false');
   try {
     await automatic.init();
@@ -215,6 +218,7 @@ it('runs delivery from the application lifecycle and fans out a committed HTTP e
     expect(messages).toContainEqual(expect.objectContaining({ tenantId, aggregateId: id, revision: 0 }));
   } finally {
     await automatic.close();
+    tenantRegistry.mockRestore();
     subscriber.destroy();
   }
 });
@@ -223,6 +227,7 @@ it('waits for in-flight delivery before shutting down infrastructure clients', a
   await append();
   vi.stubEnv('OUTBOX_WORKER_ENABLED', 'true');
   const automatic = await createApplication(true);
+  const tenantRegistry = vi.spyOn(automatic.get(OutboxRepository), 'tenantIds').mockResolvedValue([tenantId]);
   vi.stubEnv('OUTBOX_WORKER_ENABLED', 'false');
   let release!: () => void;
   let entered!: () => void;
@@ -241,6 +246,7 @@ it('waits for in-flight delivery before shutting down infrastructure clients', a
   } finally {
     release();
     await closing;
+    tenantRegistry.mockRestore();
   }
   expect((await owner.query('SELECT delivered_at FROM pulse.event_outbox WHERE tenant_id=$1', [tenantId])).rows[0]?.delivered_at).toBeInstanceOf(Date);
 });
