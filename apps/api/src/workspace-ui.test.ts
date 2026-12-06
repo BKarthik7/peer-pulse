@@ -337,7 +337,7 @@ it('refreshes one non-phase revision conflict before applying the same host comm
             await fetch(`${base}/sessions/${sessionId}/media/${connectionId}/stage`, {
               method: 'POST',
               headers: { 'content-type': 'application/json', 'x-csrf-token': login.csrfToken },
-              body: JSON.stringify({ enabled: false }),
+              body: JSON.stringify({ enabled: true }),
             })
           ).status;
         },
