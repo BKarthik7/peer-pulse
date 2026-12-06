@@ -2,6 +2,7 @@ cluster.name: peer-pulse-observability
 node.name: elasticsearch
 network.host: 0.0.0.0
 discovery.type: single-node
+node.store.allow_mmap: false
 xpack.license.self_generated.type: basic
 xpack.security.enabled: true
 xpack.security.enrollment.enabled: false
