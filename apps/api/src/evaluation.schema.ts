@@ -1,7 +1,6 @@
 import { foreignKey, jsonb, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { memberships, pulse } from './schema.js';
 import { presentationRounds } from './meeting.schema.js';
-import { rubricVersions } from './rubric.schema.js';
 import type { EvaluationAnswer } from './evaluation-answers.js';
 
 export const evaluationSubmissions = pulse.table('evaluation_submissions', {
@@ -11,7 +10,6 @@ export const evaluationSubmissions = pulse.table('evaluation_submissions', {
   submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   primaryKey({ columns: [table.tenantId, table.id] }), unique().on(table.tenantId, table.roundId, table.userId),
-  foreignKey({ columns: [table.tenantId, table.roundId], foreignColumns: [presentationRounds.tenantId, presentationRounds.id] }).onDelete('cascade'),
-  foreignKey({ columns: [table.tenantId, table.rubricVersionId], foreignColumns: [rubricVersions.tenantId, rubricVersions.id] }),
+  foreignKey({ columns: [table.tenantId, table.roundId, table.rubricVersionId], foreignColumns: [presentationRounds.tenantId, presentationRounds.id, presentationRounds.rubricVersionId] }).onDelete('cascade'),
   foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [memberships.tenantId, memberships.userId] }),
 ]);

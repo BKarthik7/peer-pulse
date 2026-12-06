@@ -26,7 +26,7 @@ export const presentationRounds = pulse.table('presentation_rounds', {
   rubricVersionId: uuid('rubric_version_id'),
   presenterIds: jsonb('presenter_ids').$type<string[]>().notNull().default([]), eligiblePeerIds: jsonb('eligible_peer_ids').$type<string[]>().notNull().default([]),
 }, table => [
-  primaryKey({ columns: [table.tenantId, table.id] }), unique().on(table.tenantId, table.sessionId, table.position),
+  primaryKey({ columns: [table.tenantId, table.id] }), unique().on(table.tenantId, table.sessionId, table.position), unique().on(table.tenantId, table.id, table.rubricVersionId),
   foreignKey({ columns: [table.tenantId, table.sessionId, table.projectId], foreignColumns: [meetingSessions.tenantId, meetingSessions.id, meetingSessions.projectId] }).onDelete('cascade'),
   foreignKey({ columns: [table.tenantId, table.projectId, table.teamId], foreignColumns: [teams.tenantId, teams.projectId, teams.id] }),
   foreignKey({ columns: [table.tenantId, table.rubricVersionId, table.projectId], foreignColumns: [rubricVersions.tenantId, rubricVersions.id, rubricVersions.projectId] }),
