@@ -1,0 +1,36 @@
+{{- if .Values.observability.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pulse.name" . }}-api-metrics
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: api }
+  ports: [{ name: metrics, port: 3001, targetPort: http }]
+{{- if .Values.networkPolicy.enabled }}
+---
+# Additive to the API's normal application policy; no other dependency is opened.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "pulse.name" . }}-observability
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: api }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.observability.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/component: prometheus }
+      ports: [{ port: 3001, protocol: TCP }]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.observability.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/component: logstash }
+      ports: [{ port: 8081, protocol: TCP }]
+{{- end }}
+{{- end }}
