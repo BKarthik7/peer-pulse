@@ -20,8 +20,17 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   tenant<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>): Promise<T> {
+    return this.scoped(tenantId, operation, false);
+  }
+
+  /** Stable, read-only view for reports and bounded streaming exports. */
+  snapshot<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>): Promise<T> {
+    return this.scoped(tenantId, operation, true);
+  }
+
+  private scoped<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>, readOnly: boolean): Promise<T> {
     const verifiedTenantId = requireTenantId(tenantId);
-    return withLogContext({ ...(currentLogContext() ?? createLogContext()), tenantId: verifiedTenantId }, () => this.transaction(verifiedTenantId, operation));
+    return withLogContext({ ...(currentLogContext() ?? createLogContext()), tenantId: verifiedTenantId }, () => this.transaction(verifiedTenantId, operation, readOnly));
   }
 
   control<T>(operation: (database: TenantDatabase) => Promise<T>): Promise<T> {
@@ -32,13 +41,17 @@ export class DatabaseService implements OnApplicationShutdown {
     await this.pool.end();
   }
 
-  private async transaction<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>): Promise<T> {
+  private async transaction<T>(tenantId: string, operation: (database: TenantDatabase) => Promise<T>, readOnly = false): Promise<T> {
     const client = await this.pool.connect();
     let failed = false;
     try {
-      await client.query('BEGIN');
+      await client.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
       await client.query('SET LOCAL ROLE peerpulse_app');
       await client.query("SELECT set_config('pulse.tenant_id', $1, true)", [tenantId]);
+      if (readOnly) {
+        await client.query("SET LOCAL statement_timeout='10s'");
+        await client.query("SET LOCAL idle_in_transaction_session_timeout='15s'");
+      }
       const result = await operation(drizzle(client));
       await client.query('COMMIT');
       return result;
