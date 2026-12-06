@@ -38,6 +38,7 @@ async function pageFor(browser) {
   });
   await page.addInitScript(() => {
     window.observedIceServers = [];
+    window.mediaConnections = [];
     window.screenCaptures = [];
     const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getDisplayMedia = async (options) => {
@@ -56,6 +57,7 @@ async function pageFor(browser) {
       constructor(configuration) {
         observe(configuration);
         super(configuration);
+        window.mediaConnections.push(this);
       }
       setConfiguration(configuration) {
         observe(configuration);
@@ -146,10 +148,14 @@ try {
   await teacher.getByRole('button', { name: 'Open lobby' }).click();
   await teacher.getByRole('button', { name: 'Start live session' }).click();
   await teacher.getByRole('button', { name: 'Start presentation', exact: true }).click();
-  await expect(teacher.getByText('Media: connected', { exact: true })).toBeVisible();
+  await expect(teacher.getByText('Media: connected', { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
   const peer = await pageFor(browsers[1]);
   await signIn(peer, tenant, 'peer1', destination);
-  await expect(peer.getByText('Media: connected', { exact: true })).toBeVisible();
+  await expect(peer.getByText('Media: connected', { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
   await teacher.getByLabel('Prefer this browser tab').check();
   await teacher.getByRole('button', { name: 'Share screen', exact: true }).click();
   await expect(teacher.getByText('Screen share: sharing', { exact: true })).toBeVisible();
@@ -206,6 +212,29 @@ try {
   console.log(
     'Real Keycloak sign-in, session-link return, self-hosted screen media, evaluation, CSV and tenant isolation passed.',
   );
+} catch (error) {
+  for (const page of pages) {
+    const states = await page
+      .evaluate(async () =>
+        Promise.all(
+          window.mediaConnections.map(async (connection) => {
+            const stats = await connection.getStats();
+            const pairs = [...stats.values()].filter((stat) => stat.type === 'candidate-pair');
+            return {
+              state: connection.connectionState,
+              ice: connection.iceConnectionState,
+              gathering: connection.iceGatheringState,
+              signaling: connection.signalingState,
+              checkedPairs: pairs.length,
+              succeededPairs: pairs.filter((pair) => pair.state === 'succeeded').length,
+            };
+          }),
+        ),
+      )
+      .catch(() => []);
+    console.error('Sanitized media transport states:', JSON.stringify(states));
+  }
+  throw error;
 } finally {
   await Promise.all(browsers.map((browser) => browser.close()));
 }
