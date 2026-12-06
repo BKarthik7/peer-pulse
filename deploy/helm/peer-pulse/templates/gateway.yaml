@@ -10,7 +10,7 @@ spec:
     errorLevel: warn
     accessLog:
       escape: json
-      format: '{"@timestamp":"$time_iso8601","service":"peer-pulse-gateway","method":"$request_method","route":"$uri","statusCode":$status,"durationSeconds":$request_time,"traceId":"$upstream_http_x_trace_id","operationId":"$upstream_http_x_request_id"}'
+      format: '{"@timestamp":"$time_iso8601","service":"peer-pulse-gateway","method":"$request_method","route":"$uri","statusCode":$status,"durationSeconds":$request_time,"upstreamStatus":"$upstream_status","upstreamConnectSeconds":"$upstream_connect_time","upstreamResponseSeconds":"$upstream_response_time","traceId":"$upstream_http_x_trace_id","operationId":"$upstream_http_x_request_id"}'
   kubernetes:
     deployment:
       replicas: 2
