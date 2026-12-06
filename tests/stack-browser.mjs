@@ -36,35 +36,40 @@ async function pageFor(browser) {
     const url = new URL(socket.url());
     mask(url.searchParams.get('access_token'));
   });
-  await page.addInitScript(() => {
-    window.observedIceServers = [];
-    window.mediaConnections = [];
-    window.screenCaptures = [];
-    const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getDisplayMedia = async (options) => {
-      const stream = await capture(options);
-      window.screenCaptures.push(stream);
-      return stream;
-    };
-    const original = window.RTCPeerConnection;
-    const observe = (config) => {
-      for (const server of config?.iceServers ?? [])
-        window.observedIceServers.push(
-          ...(Array.isArray(server.urls) ? server.urls : [server.urls]),
-        );
-    };
-    window.RTCPeerConnection = class extends original {
-      constructor(configuration) {
-        observe(configuration);
-        super(configuration);
-        window.mediaConnections.push(this);
-      }
-      setConfiguration(configuration) {
-        observe(configuration);
-        return super.setConfiguration(configuration);
-      }
-    };
-  });
+  await page.addInitScript(
+    ({ forceRelay }) => {
+      window.observedIceServers = [];
+      window.mediaConnections = [];
+      window.screenCaptures = [];
+      const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = async (options) => {
+        const stream = await capture(options);
+        window.screenCaptures.push(stream);
+        return stream;
+      };
+      const original = window.RTCPeerConnection;
+      const observe = (config) => {
+        for (const server of config?.iceServers ?? [])
+          window.observedIceServers.push(
+            ...(Array.isArray(server.urls) ? server.urls : [server.urls]),
+          );
+      };
+      window.RTCPeerConnection = class extends original {
+        constructor(configuration) {
+          if (forceRelay) configuration = { ...configuration, iceTransportPolicy: 'relay' };
+          observe(configuration);
+          super(configuration);
+          window.mediaConnections.push(this);
+        }
+        setConfiguration(configuration) {
+          if (forceRelay) configuration = { ...configuration, iceTransportPolicy: 'relay' };
+          observe(configuration);
+          return super.setConfiguration(configuration);
+        }
+      };
+    },
+    { forceRelay: process.env.STACK_MEDIA_RELAY === '1' },
+  );
   pages.push(page);
   return page;
 }
@@ -163,6 +168,26 @@ try {
     const video = document.querySelector('video[aria-label="Shared presentation screen"]');
     return video && video.videoWidth > 0 && video.readyState >= 2;
   });
+  if (process.env.STACK_MEDIA_RELAY === '1') {
+    for (const page of [teacher, peer]) {
+      const types = await page.evaluate(async () => {
+        const types = [];
+        for (const connection of window.mediaConnections) {
+          const stats = await connection.getStats();
+          for (const transport of stats.values()) {
+            if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
+            const pair = stats.get(transport.selectedCandidatePairId);
+            types.push(stats.get(pair.localCandidateId).candidateType);
+          }
+        }
+        return types;
+      });
+      assert(
+        types.length > 0 && types.every((type) => type === 'relay'),
+        'Screen playback must use the self-hosted TURN relay',
+      );
+    }
+  }
   assert.equal(await peer.evaluate(() => window.screenCaptures.length), 0);
   await teacher.getByRole('button', { name: 'Stop screen sharing', exact: true }).click();
   await teacher.waitForFunction(() =>
