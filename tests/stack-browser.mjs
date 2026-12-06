@@ -18,7 +18,7 @@ async function pageFor(browser) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 960 },
     acceptDownloads: true,
-    ignoreHTTPSErrors: !!process.env.STACK_PUBLIC_URL,
+    ignoreHTTPSErrors: false,
   });
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
@@ -74,6 +74,21 @@ async function pageFor(browser) {
           observe(configuration);
           super(configuration);
           this.peerPulseCandidates = [];
+          this.peerPulseIceErrors = [];
+          this.addEventListener('icecandidateerror', (event) => {
+            if (this.peerPulseIceErrors.length < 8)
+              this.peerPulseIceErrors.push({
+                code: event.errorCode,
+                transport: event.url?.startsWith('turns:') ? 'tls' : 'udp',
+                phase: /resolve|lookup|dns/i.test(event.errorText)
+                  ? 'dns'
+                  : /cert|tls|ssl/i.test(event.errorText)
+                    ? 'tls'
+                    : /allocat/i.test(event.errorText)
+                      ? 'allocation'
+                      : 'network',
+              });
+          });
           this.addEventListener('icecandidate', ({ candidate }) => {
             if (candidate)
               this.peerPulseCandidates.push({
@@ -365,6 +380,7 @@ try {
               signaling: connection.signalingState,
               checkedPairs: pairs.length,
               succeededPairs: pairs.filter((pair) => pair.state === 'succeeded').length,
+              iceErrors: connection.peerPulseIceErrors,
             };
           }),
         ),

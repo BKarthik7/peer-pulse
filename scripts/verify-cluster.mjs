@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { connect as connectTls } from 'node:tls';
 import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
 import { backupCluster } from './backup-cluster.mjs';
@@ -90,11 +91,20 @@ try {
   assert.equal(service.spec.type, 'ClusterIP');
   assert(service.spec.ports.every((port) => !port.nodePort));
   if (process.env.GITHUB_ACTIONS === 'true') {
-    trustDatabase = `sql:${resolve(homedir(), '.pki/nssdb')}`;
-    await mkdir(resolve(homedir(), '.pki/nssdb'), { recursive: true });
+    // Chromium M146+ defaults to XDG data storage, preserving an existing legacy DB.
+    let trustPath = resolve(
+      process.env.XDG_DATA_HOME ?? resolve(homedir(), '.local/share'),
+      'pki/nssdb',
+    );
+    try {
+      await access(resolve(homedir(), '.pki/nssdb'));
+      trustPath = resolve(homedir(), '.pki/nssdb');
+    } catch {}
+    trustDatabase = `sql:${trustPath}`;
+    await mkdir(trustPath, { recursive: true });
     let initialized = false;
     try {
-      await access(resolve(homedir(), '.pki/nssdb/cert9.db'));
+      await access(resolve(trustPath, 'cert9.db'));
       initialized = true;
     } catch {}
     if (!initialized) await run('certutil', ['-N', '--empty-password', '-d', trustDatabase]);
@@ -111,6 +121,21 @@ try {
       '.local/kubernetes/ca.crt',
     ]);
   }
+  const turnCa = await readFile('.local/kubernetes/ca.crt');
+  await new Promise((accept, reject) => {
+    const connection = connectTls(
+      { host: '127.0.0.1', port: settings.turnTlsPort, servername: 'turn.localhost', ca: turnCa },
+      () => {
+        connection.end();
+        accept();
+      },
+    );
+    connection.setTimeout(5000, () =>
+      connection.destroy(new Error('TURN/TLS listener probe timed out')),
+    );
+    connection.once('error', reject);
+  });
+  console.log('TURN/TLS listener certificate and hostname verified with the deployment CA.');
   const env = {
     STACK_PUBLIC_URL: settings.publicUrl,
     STACK_KEYCLOAK_URL: `${settings.publicUrl}/sso`,
