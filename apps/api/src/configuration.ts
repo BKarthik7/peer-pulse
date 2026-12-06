@@ -12,6 +12,7 @@ export class AppConfiguration {
   readonly logLevel: string;
   readonly oidcAllowedOrigins: readonly string[];
   readonly outboxWorkerEnabled: boolean;
+  readonly realtimeEnabled: boolean;
 
   constructor(environment: NodeJS.ProcessEnv = process.env) {
     const mode = environment.NODE_ENV ?? 'development';
@@ -22,6 +23,9 @@ export class AppConfiguration {
     const workerEnabled = environment.OUTBOX_WORKER_ENABLED ?? (mode === 'test' ? 'false' : 'true');
     if (!['true', 'false'].includes(workerEnabled)) throw new Error('OUTBOX_WORKER_ENABLED must be true or false');
     this.outboxWorkerEnabled = workerEnabled === 'true';
+    const realtimeEnabled = environment.REALTIME_ENABLED ?? (mode === 'test' ? 'false' : 'true');
+    if (!['true', 'false'].includes(realtimeEnabled)) throw new Error('REALTIME_ENABLED must be true or false');
+    this.realtimeEnabled = realtimeEnabled === 'true';
     this.port = Number(environment.PORT ?? 3001);
     if (!Number.isInteger(this.port) || this.port < 1 || this.port > 65535) {
       throw new Error('PORT must be an integer between 1 and 65535');

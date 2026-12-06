@@ -20,12 +20,15 @@ it('creates immutable process configuration', () => {
   expect(config.publicUrl).toBe('http://localhost:5173');
   expect(Object.isFrozen(config)).toBe(true);
   expect(config.outboxWorkerEnabled).toBe(false);
+  expect(config.realtimeEnabled).toBe(false);
 });
 
 it('validates explicit worker configuration', () => {
   expect(() => new AppConfiguration({ OUTBOX_WORKER_ENABLED: 'yes' })).toThrow('OUTBOX_WORKER_ENABLED');
   expect(new AppConfiguration({ NODE_ENV: 'test', OUTBOX_WORKER_ENABLED: 'true' }).outboxWorkerEnabled).toBe(true);
   expect(new AppConfiguration({ NODE_ENV: 'development' }).outboxWorkerEnabled).toBe(true);
+  expect(() => new AppConfiguration({ REALTIME_ENABLED: 'yes' })).toThrow('REALTIME_ENABLED');
+  expect(new AppConfiguration({ NODE_ENV: 'test', REALTIME_ENABLED: 'true' }).realtimeEnabled).toBe(true);
 });
 
 it('limits identity providers to explicitly trusted HTTP origins', () => {
