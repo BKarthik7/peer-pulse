@@ -22,7 +22,7 @@ export interface ErrorReference {
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 const weights: Record<string, number> = { trace: 0, debug: 10, info: 20, warn: 30, error: 40, fatal: 50, silent: 100 };
 const contexts = new AsyncLocalStorage<LogContext>();
-const sensitiveKey = /password|secret|token|authorization|cookie|sdp|candidate|email|feedback|responses/i;
+const sensitiveKey = /password|secret|token|authorization|cookie|sdp|candidate|email|feedback|responses|answers|comments/i;
 
 export function createLogContext(traceparent?: string): LogContext {
   const match = /^00-([a-f0-9]{32})-([a-f0-9]{16})-([a-f0-9]{2})$/.exec(traceparent ?? '');

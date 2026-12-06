@@ -50,8 +50,13 @@ export class EvaluationRepository {
         SELECT ${principal.tenantId}::uuid,${input.id}::uuid,r.id,${principal.userId}::uuid,r.rubric_version_id,${JSON.stringify(answers.answers)}::jsonb,${answers.hash},clock_timestamp()
         FROM pulse.presentation_rounds r JOIN pulse.meeting_sessions s ON s.tenant_id=r.tenant_id AND s.id=r.session_id
         WHERE r.tenant_id=${principal.tenantId}::uuid AND r.id=${roundId}::uuid AND s.status='live' AND r.status='evaluating' AND r.evaluation_deadline>clock_timestamp()
+        ON CONFLICT DO NOTHING
         RETURNING id`);
-      if (!inserted.rows.length) throw new ApiError('EVALUATION_CLOSED', 409, 'This presentation is not accepting evaluations.');
+      if (!inserted.rows.length) {
+        const [collision] = await db.select({ id: evaluationSubmissions.id }).from(evaluationSubmissions).where(and(eq(evaluationSubmissions.tenantId, principal.tenantId), eq(evaluationSubmissions.id, input.id)));
+        if (collision) throw new ApiError('CREATE_CONFLICT', 409, 'This submission identifier belongs to another request.');
+        throw new ApiError('EVALUATION_CLOSED', 409, 'This presentation is not accepting evaluations.');
+      }
       await db.insert(auditEvents).values({ tenantId: principal.tenantId, actorId: principal.userId, subjectId: input.id, event: 'evaluation.submitted', traceId: currentLogContext()?.traceId, details: { roundId, rubricVersionId: rubric!.id } });
       const [created] = await db.select().from(evaluationSubmissions).where(this.ownWhere(principal, roundId));
       return this.receipt(created!);
