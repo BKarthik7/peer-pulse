@@ -30,7 +30,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     } else if (error instanceof Error && 'type' in error && error.type === 'entity.too.large') {
       status = 413;
       code = 'PAYLOAD_TOO_LARGE';
-      message = 'The request exceeds the one-megabyte upload limit.';
+      message = 'The request exceeds the upload limit for this endpoint.';
     }
     const errorId = status >= 500 ? this.logger.failure(error, { ...response.locals.authLogContext, statusCode: status }).errorId : randomUUID();
     if (status < 500) this.logger.warn('request.rejected', { ...response.locals.authLogContext, statusCode: status, code, errorId });
