@@ -3,6 +3,8 @@ export interface HealthResponse {
   service: 'peer-pulse-api';
 }
 
+export type * from './workspace.js';
+
 export interface ApiErrorResponse {
   error: { code: string; message: string; errorId: string; traceId: string };
 }
