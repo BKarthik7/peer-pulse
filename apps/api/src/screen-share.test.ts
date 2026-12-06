@@ -24,6 +24,7 @@ let owner: Pool;
 let app: INestApplication;
 let vite: ViteDevServer;
 let native: Awaited<ReturnType<typeof startLiveKit>>;
+let mediaOptions: Parameters<typeof startLiveKit>[0];
 let webUrl: string;
 
 beforeAll(async () => {
@@ -56,7 +57,8 @@ beforeAll(async () => {
   vi.stubEnv('LIVEKIT_API_SECRET', apiSecret);
   app = await createApplication(true);
   await app.listen(apiPort, '127.0.0.1');
-  native = await startLiveKit({ port: mediaPort, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${apiPort}/api/media/webhook` });
+  mediaOptions = { port: mediaPort, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${apiPort}/api/media/webhook` };
+  native = await startLiveKit(mediaOptions);
   vite = await createServer({ configFile: false, root: process.cwd(), logLevel: 'error', optimizeDeps: { noDiscovery: true, include: ['livekit-client'] }, server: { host: '127.0.0.1', port: webPort, strictPort: true, proxy: { '/api': `http://127.0.0.1:${apiPort}` } } });
   await vite.listen();
   for (let index = 0; index < 3; index++) browsers.push(await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-sandbox', '--auto-accept-this-tab-capture', '--enable-usermedia-screen-capturing'] }));
@@ -68,10 +70,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await Promise.all(pages.splice(0).map(async page => {
-    try { await page.evaluate(async () => { await (window as any).fixture?.screen.dispose(); (window as any).fixture?.remote.dispose(); await (window as any).fixture?.room.disconnect(); }); } catch {}
+    try { await page.evaluate(async () => { await (window as any).fixture?.screen.dispose(); (window as any).fixture?.remote.dispose(); await (window as any).mediaClient?.dispose(); }); } catch {}
     await page.context().close();
   }));
-  await app.get(MediaCapabilitiesWorker).runOnce();
+  await app.get(MediaCapabilitiesWorker).runTenant(tenantId);
 });
 
 afterAll(async () => {
@@ -86,7 +88,7 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 
-async function join(user: User, browserIndex: number) {
+async function join(user: User, browserIndex: number, prepare?: (page: Page, login: Awaited<ReturnType<LoginSessionService['create']>>) => Promise<void>, expectReady = true) {
   const sessions = app.get(LoginSessionService);
   const login = await sessions.create({ tenantId, userId: users[user], role: user === 'teacher' ? 'teacher' : 'peer', displayName: user });
   const context = await browsers[browserIndex]!.newContext({ viewport: { width: 1280, height: 720 } });
@@ -102,9 +104,10 @@ async function join(user: User, browserIndex: number) {
       return stream;
     };
   });
+  await prepare?.(page, login);
   await page.goto(`${webUrl}/tests/fixtures/screen-room.html?tenantId=${tenantId}&sessionId=${sessionId}`);
   await page.waitForFunction(() => document.body.dataset.ready === 'true' || document.body.dataset.ready === 'error');
-  expect(await page.locator('body').getAttribute('data-ready'), await page.locator('#status').textContent() ?? '').toBe('true');
+  if (expectReady) expect(await page.locator('body').getAttribute('data-ready'), await page.locator('#status').textContent() ?? '').toBe('true');
   return page;
 }
 
@@ -190,7 +193,7 @@ it('stops capture and remote playback when the presenting round completes', asyn
   await waitState(source, 'sharing');
   await color(viewer, 'red');
   await owner.query("UPDATE pulse.presentation_rounds SET status='completed',completed_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [tenantId, roundId]);
-  await app.get(MediaCapabilitiesWorker).runOnce();
+  await app.get(MediaCapabilitiesWorker).runTenant(tenantId);
   await waitState(source, 'error');
   expect(await source.locator('#status').textContent()).toContain('publishing permission changed');
   expect(await source.evaluate(() => (window as any).captures.every((stream: MediaStream) => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true);
@@ -225,3 +228,103 @@ it('renews an active publishing lease and stops capture when renewal fails', asy
   expect(await source.evaluate(() => (window as any).captures.every((stream: MediaStream) => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true);
   await viewer.waitForFunction(() => document.querySelector<HTMLVideoElement>('#screen')!.srcObject === null);
 }, 30_000);
+
+it('renders an existing screen for a late join and refreshes without automatically recapturing', async () => {
+  const source = await join('teacher', 0);
+  await source.click('#share');
+  await waitState(source, 'sharing');
+  const viewer = await join('viewer', 1);
+  await color(viewer, 'red');
+  const connectionId = await source.evaluate(() => (window as any).fixture.connectionId);
+  await source.reload();
+  await source.waitForFunction(() => document.body.dataset.ready === 'true');
+  expect(await source.evaluate(() => (window as any).fixture.connectionId)).toBe(connectionId);
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(0);
+  const values = await source.evaluate(() => Object.entries(sessionStorage).filter(([key]) => key.startsWith('peer-pulse:media:')).map(([, value]) => value));
+  expect(values).toEqual([connectionId]);
+  await viewer.waitForFunction(() => document.querySelector<HTMLVideoElement>('#screen')!.srcObject === null);
+  await source.evaluate(() => { document.body.style.background = 'rgb(30,50,220)'; });
+  await source.click('#share');
+  await waitState(source, 'sharing');
+  await color(viewer, 'blue');
+}, 30_000);
+
+it('rotates a stale binding after authorization changes and still requires a fresh capture gesture', async () => {
+  const source = await join('teacher', 0);
+  const connectionId = await source.evaluate(() => (window as any).fixture.connectionId);
+  await owner.query('UPDATE pulse.memberships SET authorization_version=authorization_version+1 WHERE tenant_id=$1 AND user_id=$2', [tenantId, users.teacher]);
+  await source.reload();
+  await source.waitForFunction(() => document.body.dataset.ready === 'true');
+  expect(await source.evaluate(() => (window as any).fixture.connectionId)).not.toBe(connectionId);
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(0);
+});
+
+it('stops and unpublishes when the browser reports that the captured track ended', async () => {
+  const source = await join('teacher', 0);
+  const viewer = await join('viewer', 1);
+  await source.click('#share');
+  await waitState(source, 'sharing');
+  await color(viewer, 'red');
+  await source.evaluate(() => {
+    const track = (window as any).captures[0].getVideoTracks()[0] as MediaStreamTrack;
+    track.stop();
+    // Programmatic stop does not dispatch the user agent's ended event, so deliver that signal explicitly.
+    track.dispatchEvent(new Event('ended'));
+  });
+  await waitState(source, 'idle');
+  await viewer.waitForFunction(() => document.querySelector<HTMLVideoElement>('#screen')!.srcObject === null);
+}, 30_000);
+
+it('ends expired media login without retrying credentials or requesting capture', async () => {
+  let requests = 0;
+  const source = await join('teacher', 0, async (page, credentials) => {
+    page.on('request', request => { if (request.url().endsWith('/auth/session')) requests++; });
+    await owner.query("UPDATE pulse.login_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND id=$2", [tenantId, credentials.sessionId]);
+  }, false);
+  expect(await source.locator('body').getAttribute('data-media')).toBe('access-ended');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(requests).toBe(1);
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(0);
+});
+
+it('exhausts a bounded media retry budget and preserves the server error reference', async () => {
+  let requests = 0;
+  const errorId = randomUUID();
+  const source = await join('teacher', 0, async page => {
+    await page.route('**/media/access', route => { requests++; return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'MEDIA_UNAVAILABLE', message: 'Temporarily unavailable.', errorId, traceId: 'b'.repeat(32) } }) }); });
+  }, false);
+  expect(await source.locator('body').getAttribute('data-media')).toBe('failed');
+  expect(requests).toBe(6);
+  expect(await source.locator('#status').textContent()).toContain(errorId);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(requests).toBe(6);
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(0);
+}, 15_000);
+
+it('recovers media after a real SFU restart while preserving capture consent boundaries', async () => {
+  const source = await join('teacher', 0);
+  const viewer = await join('viewer', 1);
+  await source.click('#share');
+  await waitState(source, 'sharing');
+  await color(viewer, 'red');
+  await native.close();
+  native = await startLiveKit(mediaOptions);
+  const retried = new Set<Page>();
+  await vi.waitFor(async () => {
+    for (const page of [source, viewer]) {
+      const state = await page.locator('body').getAttribute('data-media');
+      if (['failed', 'access-ended'].includes(state ?? '') && !retried.has(page)) { retried.add(page); await page.click('#reconnect'); }
+      expect(await page.locator('body').getAttribute('data-media')).toBe('connected');
+    }
+    expect((await app.get(MediaControl).rooms.listParticipants(mediaRoomName(tenantId, sessionId))).length).toBe(2);
+  }, { timeout: 15_000 });
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(1);
+  await source.waitForFunction(() => ['sharing', 'idle', 'error'].includes(document.body.dataset.state ?? ''), undefined, { timeout: 10_000 });
+  if (await source.locator('body').getAttribute('data-state') !== 'sharing') {
+    await source.click('#share');
+    await waitState(source, 'sharing');
+  }
+  await source.evaluate(() => { document.body.style.background = 'rgb(30,50,220)'; });
+  await color(viewer, 'blue');
+  expect((await app.get(MediaControl).rooms.listRooms([mediaRoomName(tenantId, sessionId)]))[0]!.maxParticipants).toBe(500);
+}, 40_000);
