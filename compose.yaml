@@ -1,0 +1,200 @@
+name: peer-pulse
+
+x-logging: &logs
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+x-api-image: &api-image
+  image: peer-pulse-api:local
+  build: { context: ., dockerfile: deploy/Dockerfile.api }
+x-application: &application
+  NODE_ENV: development
+  PORT: "3001"
+  PUBLIC_URL: ${PUBLIC_URL:-http://localhost:5173}
+  DATABASE_URL: postgresql://peerpulse_runtime:${POSTGRES_RUNTIME_PASSWORD}@postgres:5432/peerpulse
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+  SESSION_SECRET: ${SESSION_SECRET}
+  LOG_LEVEL: info
+  OIDC_ALLOWED_ORIGINS: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+  OIDC_INTERNAL_ORIGINS: ${OIDC_INTERNAL_ORIGINS}
+  LIVEKIT_URL: http://livekit:7880
+  LIVEKIT_PUBLIC_URL: ws://localhost:7880
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: peerpulse
+      POSTGRES_USER: peerpulse_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run npm run stack:configure first}
+      POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    command: [postgres, -c, max_connections=200]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/initialize.sql:/docker-entrypoint-initdb.d/010-users.sql:ro
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U peerpulse_owner -d peerpulse"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: *logs
+
+  redis:
+    image: redis:7.2.17-alpine
+    user: "999:999"
+    command: [redis-server, /etc/redis/redis.conf]
+    environment: { REDISCLI_AUTH: "${REDIS_PASSWORD}" }
+    volumes:
+      - redis-data:/data
+      - ./.local/stack/redis.conf:/etc/redis/redis.conf:ro
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    restart: unless-stopped
+    logging: *logs
+
+  keycloak:
+    image: peer-pulse-keycloak:local
+    build: { context: ., dockerfile: deploy/Dockerfile.keycloak }
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: operator
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_LOG_CONSOLE_OUTPUT: json
+    volumes: ["./.local/stack/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000;
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3;
+          IFS= read -r status <&3;
+          [[ $$status == *" 200 "* ]]
+      start_period: 60s
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    read_only: true
+    tmpfs: [/tmp, "/opt/keycloak/data:uid=1000,gid=0,mode=0770"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logs
+
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    user: "65532:65532"
+    command: [--config, /etc/livekit.json, --bind, 0.0.0.0, --node-ip, 127.0.0.1]
+    volumes: ["./.local/stack/livekit.json:/etc/livekit.json:ro"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"
+      - "127.0.0.1:3478:3478/udp"
+    depends_on: { redis: { condition: service_healthy } }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logs
+
+  migrate:
+    <<: *api-image
+    command: [apps/api/dist/migrate.js]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://peerpulse_owner:${POSTGRES_PASSWORD}@postgres:5432/peerpulse
+      RUNTIME_DATABASE_ROLE: peerpulse_runtime
+    depends_on: { postgres: { condition: service_healthy } }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    logging: *logs
+
+  seed:
+    <<: *api-image
+    command: [apps/api/dist/seed-development.js]
+    environment:
+      NODE_ENV: development
+      MIGRATION_DATABASE_URL: postgresql://peerpulse_owner:${POSTGRES_PASSWORD}@postgres:5432/peerpulse
+      DEVELOPMENT_SEED_FILE: /run/peerpulse/seed.json
+    volumes: ["./.local/stack/seed.json:/run/peerpulse/seed.json:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    logging: *logs
+
+  api:
+    <<: *api-image
+    environment: *application
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      livekit: { condition: service_started }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *logs
+
+  web:
+    image: peer-pulse-web:local
+    build: { context: ., dockerfile: deploy/Dockerfile.web }
+    ports: ["127.0.0.1:${WEB_PORT:-5173}:8080"]
+    depends_on:
+      api: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/healthz]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  postgres-data:
+  redis-data:

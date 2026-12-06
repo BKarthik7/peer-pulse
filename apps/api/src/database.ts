@@ -15,7 +15,7 @@ export class DatabaseService implements OnApplicationShutdown {
     @Inject(AppConfiguration) config: AppConfiguration,
     @Inject(StructuredLogger) logger: StructuredLogger,
   ) {
-    this.pool = new Pool({ connectionString: config.databaseUrl, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000 });
+    this.pool = new Pool({ connectionString: config.databaseUrl, max: 10, connectionTimeoutMillis: 2000, idleTimeoutMillis: 30000, statement_timeout: 10000, idle_in_transaction_session_timeout: 15000 });
     this.pool.on('error', error => logger.failure(error, { dependency: 'postgresql' }));
   }
 

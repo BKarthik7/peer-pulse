@@ -16,7 +16,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       LIVEKIT_SERVER_BIN: ${{ github.workspace }}/.local/livekit/livekit-server
     steps:
@@ -40,3 +40,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: git diff --check
+      - name: Build and verify the complete self-hosted stack
+        run: npm run stack:verify

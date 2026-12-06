@@ -8,7 +8,7 @@ import { hashToken } from './security.js';
 export class OidcFlowRepository {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
-  async create(flow: { tenantId: string; state: string; browserToken: string; codeVerifier: string; nonce: string; issuer: string; clientId: string }): Promise<void> {
+  async create(flow: { tenantId: string; state: string; browserToken: string; codeVerifier: string; nonce: string; issuer: string; clientId: string; returnPath: string }): Promise<void> {
     await this.database.tenant(flow.tenantId, async db => {
       await db.delete(oidcFlows).where(lt(oidcFlows.expiresAt, sql`now()`));
       await db.insert(oidcFlows).values({
@@ -19,6 +19,7 @@ export class OidcFlowRepository {
         nonce: flow.nonce,
         issuer: flow.issuer,
         clientId: flow.clientId,
+        returnPath: flow.returnPath,
         expiresAt: sql`now() + interval '10 minutes'`,
       });
     });

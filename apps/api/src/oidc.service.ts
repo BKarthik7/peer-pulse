@@ -7,6 +7,7 @@ import { TenantRepository } from './tenant.repository.js';
 import { OidcFlowRepository } from './oidc.repository.js';
 import { ApiError } from './errors.js';
 import { hashToken, randomToken } from './security.js';
+import { uuidSchema } from './validation.js';
 import type { tenants } from './schema.js';
 
 type SsoTenant = typeof tenants.$inferSelect;
@@ -29,8 +30,9 @@ export class OidcService {
     return `${this.config.production ? '__Host-' : ''}pp-oidc-${hashToken(state).slice(0, 16)}`;
   }
 
-  async begin(slug: string): Promise<{ url: string; state: string; browserToken: string }> {
+  async begin(slug: string, returnTo?: unknown): Promise<{ url: string; state: string; browserToken: string }> {
     const tenant = await this.tenant(slug);
+    const returnPath = this.returnPath(slug, returnTo);
     const provider = await this.provider(tenant);
     const state = randomToken();
     const browserToken = randomToken();
@@ -45,11 +47,11 @@ export class OidcService {
       code_challenge_method: 'S256',
       response_type: 'code',
     });
-    await this.flows.create({ tenantId: tenant.id, state, browserToken, nonce, codeVerifier, issuer: tenant.oidcIssuer, clientId: tenant.oidcClientId });
+    await this.flows.create({ tenantId: tenant.id, state, browserToken, nonce, codeVerifier, issuer: tenant.oidcIssuer, clientId: tenant.oidcClientId, returnPath });
     return { url: url.href, state, browserToken };
   }
 
-  async finish(slug: string, currentUrl: URL, browserToken?: string): Promise<Principal> {
+  async finish(slug: string, currentUrl: URL, browserToken?: string): Promise<{ principal: Principal; returnPath: string }> {
     const state = currentUrl.searchParams.get('state');
     if (!state || !/^[a-zA-Z0-9_-]{32,128}$/.test(state) || !browserToken) {
       throw new ApiError('SSO_STATE_INVALID', 400, 'The sign-in request is missing or expired. Start sign-in again.');
@@ -78,11 +80,22 @@ export class OidcService {
     const principal = await this.tenants.principal(tenant.id, tenant.oidcIssuer, subject);
     if (!principal) throw new ApiError('MEMBERSHIP_REQUIRED', 403, 'An active institution membership is required.');
     this.logger.info('identity.authenticated', { tenantId: principal.tenantId });
-    return principal;
+    return { principal, returnPath: this.returnPath(slug, flow.returnPath ?? undefined) };
   }
 
   private callbackUrl(slug: string): string {
     return `${this.config.publicUrl}/auth/${encodeURIComponent(slug)}/callback`;
+  }
+
+  private returnPath(slug: string, value: unknown): string {
+    const base = `/t/${slug}`;
+    if (value === undefined || value === base) return base;
+    const prefix = `${base}/sessions/`;
+    if (typeof value === 'string' && value.startsWith(prefix)) {
+      const parsed = uuidSchema.safeParse(value.slice(prefix.length));
+      if (parsed.success) return `${prefix}${parsed.data}`;
+    }
+    throw new ApiError('INVALID_RETURN_PATH', 400, 'Sign-in can return only to this institution or one of its sessions.');
   }
 
   private async tenant(slug: string): Promise<SsoTenant> {
@@ -114,7 +127,7 @@ export class OidcService {
           ...(this.config.production ? [] : [oidc.allowInsecureRequests]),
           oidc.enableNonRepudiationChecks,
         ],
-        [oidc.customFetch]: (url, options) => fetch(this.trustedUrl(url), {
+        [oidc.customFetch]: (url, options) => fetch(this.transportUrl(url), {
           ...options,
           body: options.body instanceof Uint8Array ? new Uint8Array(options.body).buffer : options.body,
           redirect: 'manual',
@@ -131,5 +144,19 @@ export class OidcService {
       this.logger.failure(error, { dependency: 'oidc', tenantId: tenant.id });
       throw new ApiError('SSO_UNAVAILABLE', 503, 'The institution identity provider is unavailable. Try again shortly.');
     }
+  }
+
+  private transportUrl(value: string): URL {
+    const url = this.trustedUrl(value);
+    const internal = this.config.oidcInternalOrigins[url.origin];
+    if (internal) {
+      const target = new URL(internal);
+      // Replacing only the origin preserves canonical metadata and signed issuer checks.
+      // Assigning host/protocol also keeps a leading // path from escaping the target.
+      url.protocol = target.protocol;
+      url.host = target.host;
+      url.port = target.port;
+    }
+    return url;
   }
 }

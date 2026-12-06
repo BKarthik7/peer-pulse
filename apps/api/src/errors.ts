@@ -4,8 +4,8 @@ import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
 export class ApiError extends Error {
-  constructor(readonly code: string, readonly status: number, message: string) {
-    super(message);
+  constructor(readonly code: string, readonly status: number, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'ApiError';
   }
 }
@@ -32,7 +32,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
       code = 'PAYLOAD_TOO_LARGE';
       message = 'The request exceeds the upload limit for this endpoint.';
     }
-    const errorId = status >= 500 ? this.logger.failure(error, { ...response.locals.authLogContext, statusCode: status }).errorId : randomUUID();
+    const cause = error instanceof ApiError && error.cause !== undefined ? error.cause : error;
+    const errorId = status >= 500 ? this.logger.failure(cause, { ...response.locals.authLogContext, statusCode: status }).errorId : randomUUID();
     if (status < 500) this.logger.warn('request.rejected', { ...response.locals.authLogContext, statusCode: status, code, errorId });
     response.status(status).json({
       error: { code, message, errorId, traceId: (currentLogContext() ?? createLogContext()).traceId },

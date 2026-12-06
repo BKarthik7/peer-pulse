@@ -39,6 +39,7 @@ export const oidcFlows = pulse.table('oidc_flows', {
   nonce: text('nonce').notNull(),
   issuer: text('issuer').notNull(),
   clientId: text('client_id').notNull(),
+  returnPath: text('return_path'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 }, table => [primaryKey({ columns: [table.tenantId, table.stateHash] })]);
 

@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { chromium, expect } from '@playwright/test';
+
+const state = JSON.parse(await readFile('.local/stack/state.json', 'utf8'));
+const publicUrl = process.env.STACK_PUBLIC_URL ?? state.publicUrl;
+const keycloakUrl = process.env.STACK_KEYCLOAK_URL ?? state.keycloakUrl;
+const allowed = new Set([new URL(publicUrl).origin, new URL(keycloakUrl).origin]);
+const browsers = [];
+const errors = [];
+const externalRequests = [];
+const pages = [];
+const mask = (value) => {
+  if (process.env.GITHUB_ACTIONS && value) console.log(`::add-mask::${value}`);
+};
+
+async function pageFor(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 960 },
+    acceptDownloads: true,
+    ignoreHTTPSErrors: !!process.env.STACK_PUBLIC_URL,
+  });
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    for (const key of ['code', 'state', 'access_token', 'id_token'])
+      mask(url.searchParams.get(key));
+    if (['http:', 'https:'].includes(url.protocol) && !allowed.has(url.origin)) {
+      externalRequests.push(url.origin);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('websocket', (socket) => {
+    const url = new URL(socket.url());
+    mask(url.searchParams.get('access_token'));
+  });
+  await page.addInitScript(() => {
+    window.observedIceServers = [];
+    window.mediaConnections = [];
+    window.screenCaptures = [];
+    const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = async (options) => {
+      const stream = await capture(options);
+      window.screenCaptures.push(stream);
+      return stream;
+    };
+    const original = window.RTCPeerConnection;
+    const observe = (config) => {
+      for (const server of config?.iceServers ?? [])
+        window.observedIceServers.push(
+          ...(Array.isArray(server.urls) ? server.urls : [server.urls]),
+        );
+    };
+    window.RTCPeerConnection = class extends original {
+      constructor(configuration) {
+        observe(configuration);
+        super(configuration);
+        window.mediaConnections.push(this);
+      }
+      setConfiguration(configuration) {
+        observe(configuration);
+        return super.setConfiguration(configuration);
+      }
+    };
+  });
+  pages.push(page);
+  return page;
+}
+
+async function signIn(page, tenant, username, destination = `/t/${tenant.slug}`) {
+  const user = tenant.users.find((user) => user.username === username);
+  assert(user, 'Expected local account');
+  mask(user.password);
+  await page.goto(`${publicUrl}${destination}`);
+  await page.getByRole('link', { name: 'Sign in with institution' }).click();
+  await page.locator('#username').fill(user.username);
+  await page.locator('#password').fill(user.password);
+  await page.locator('#kc-login').click();
+  await page.waitForURL(`${publicUrl}${destination}`);
+  const authentication = await page.evaluate(
+    async (id) => (await fetch(`/api/tenants/${id}/auth/session`)).json(),
+    tenant.id,
+  );
+  assert.equal(authentication.principal.role, user.role);
+  assert.equal(authentication.principal.tenantId, tenant.id);
+}
+
+try {
+  const ready = await fetch(`${publicUrl}/api/ready`);
+  assert.equal(ready.status, 200, 'Packaged API must query its database with runtime credentials');
+  for (let index = 0; index < 2; index++)
+    browsers.push(
+      await chromium.launch({
+        channel: 'chrome',
+        headless: true,
+        args: [
+          '--no-sandbox',
+          '--auto-accept-this-tab-capture',
+          '--enable-usermedia-screen-capturing',
+        ],
+      }),
+    );
+  const tenant = state.tenants[0];
+  const teacher = await pageFor(browsers[0]);
+  await signIn(teacher, tenant, 'teacher');
+  await teacher.locator('summary').filter({ hasText: 'Create a class' }).click();
+  await teacher.getByLabel('Class name', { exact: true }).fill('Self-hosted class');
+  await teacher.getByLabel('Term', { exact: true }).fill('Local evaluation');
+  await teacher.getByRole('button', { name: 'Create class', exact: true }).click();
+  await teacher.getByRole('button', { name: 'Roster', exact: true }).click();
+  await teacher.locator('summary').filter({ hasText: 'Import students from CSV' }).click();
+  const roster = tenant.users.filter((user) => ['presenter', 'peer1'].includes(user.username));
+  await teacher
+    .getByLabel('Roster CSV', { exact: true })
+    .fill(
+      'subject,display_name\n' +
+        roster.map((user) => `${user.subject},${user.displayName}`).join('\n'),
+    );
+  await teacher.getByRole('button', { name: 'Preview import' }).click();
+  await teacher.getByRole('button', { name: 'Import checked roster' }).click();
+  await expect(teacher.getByText('Imported 2 students.')).toBeVisible();
+  await teacher.getByRole('button', { name: 'Projects', exact: true }).click();
+  await teacher.locator('summary').filter({ hasText: 'Create a project' }).click();
+  await teacher.getByLabel('Project title').fill('Self-hosted project');
+  await teacher.getByRole('button', { name: 'Create project', exact: true }).click();
+  await teacher.getByRole('button', { name: 'Teams', exact: true }).click();
+  await teacher.getByLabel('Team name', { exact: true }).fill('Presenting team');
+  await teacher.getByLabel('Presenter', { exact: true }).check();
+  await teacher.getByRole('button', { name: 'Create team', exact: true }).click();
+  await expect(
+    teacher.getByRole('heading', { name: 'Presenting team', exact: true }),
+  ).toBeVisible();
+  await teacher.getByRole('button', { name: 'Rubric', exact: true }).click();
+  await teacher.getByRole('button', { name: 'Publish rubric version' }).click();
+  await expect(teacher.getByText('Published rubric version 1.')).toBeVisible();
+  await teacher.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await teacher.getByLabel('New session title').fill('Self-hosted presentation');
+  await teacher.getByRole('button', { name: 'Create session', exact: true }).click();
+  await expect(
+    teacher.getByRole('heading', { name: 'Self-hosted presentation', exact: true }),
+  ).toBeVisible();
+  const destination = new URL(teacher.url()).pathname;
+  const sessionId = destination.split('/').at(-1);
+  await teacher.getByLabel('Team to present').selectOption({ label: 'Presenting team' });
+  await teacher.getByRole('button', { name: 'Queue presentation' }).click();
+  await teacher.getByRole('button', { name: 'Open lobby' }).click();
+  await teacher.getByRole('button', { name: 'Start live session' }).click();
+  await teacher.getByRole('button', { name: 'Start presentation', exact: true }).click();
+  await expect(teacher.getByText('Media: connected', { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const peer = await pageFor(browsers[1]);
+  await signIn(peer, tenant, 'peer1', destination);
+  await expect(peer.getByText('Media: connected', { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await teacher.getByLabel('Prefer this browser tab').check();
+  await teacher.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await expect(teacher.getByText('Screen share: sharing', { exact: true })).toBeVisible();
+  await peer.waitForFunction(() => {
+    const video = document.querySelector('video[aria-label="Shared presentation screen"]');
+    return video && video.videoWidth > 0 && video.readyState >= 2;
+  });
+  assert.equal(await peer.evaluate(() => window.screenCaptures.length), 0);
+  await teacher.getByRole('button', { name: 'Stop screen sharing', exact: true }).click();
+  await teacher.waitForFunction(() =>
+    window.screenCaptures.every((stream) =>
+      stream.getTracks().every((track) => track.readyState === 'ended'),
+    ),
+  );
+  await teacher.getByRole('button', { name: 'Open evaluation', exact: true }).click();
+  await peer.getByLabel('Clarity *', { exact: true }).selectOption('4');
+  await peer
+    .getByLabel('Constructive feedback (optional)', { exact: true })
+    .fill('Self-hosted feedback');
+  await peer.getByRole('button', { name: 'Submit evaluation' }).click();
+  await expect(
+    peer.getByText('Your response is saved. Thank you for sharing your perspective.'),
+  ).toBeVisible();
+  await teacher.getByRole('button', { name: 'Refresh results' }).click();
+  await expect(teacher.locator('.metric-grid strong').first()).toHaveText('1 / 1');
+  const downloaded = teacher.waitForEvent('download');
+  await teacher.getByRole('link', { name: 'Download CSV' }).click();
+  const download = await downloaded;
+  assert.match(await readFile(await download.path(), 'utf8'), /Self-hosted feedback/);
+  const ice = (
+    await Promise.all(pages.map((page) => page.evaluate(() => window.observedIceServers)))
+  ).flat();
+  assert(ice.length > 0, 'The browser must receive explicit self-hosted ICE servers');
+  assert(
+    ice.every((url) => /^(stun|turn|turns):(localhost|127\.0\.0\.1)(:\d+)?(\?.*)?$/.test(url)),
+    'ICE discovery must not use public providers',
+  );
+  const other = state.tenants[1];
+  const isolated = await pageFor(browsers[0]);
+  await signIn(isolated, other, 'teacher');
+  assert.equal(
+    await isolated.evaluate(
+      async ({ tenantId, sessionId }) =>
+        (await fetch(`/api/tenants/${tenantId}/sessions/${sessionId}`)).status,
+      { tenantId: other.id, sessionId },
+    ),
+    404,
+  );
+  await teacher.getByRole('button', { name: 'Complete round', exact: true }).click();
+  await teacher.getByRole('button', { name: 'Close session', exact: true }).click();
+  await expect(teacher.getByText('Session completed', { exact: true })).toBeVisible();
+  assert.deepEqual(externalRequests, [], 'Application pages must not require external services');
+  assert.deepEqual(errors, [], 'Application pages must not throw browser errors');
+  console.log(
+    'Real Keycloak sign-in, session-link return, self-hosted screen media, evaluation, CSV and tenant isolation passed.',
+  );
+} catch (error) {
+  for (const page of pages) {
+    const states = await page
+      .evaluate(async () =>
+        Promise.all(
+          window.mediaConnections.map(async (connection) => {
+            const stats = await connection.getStats();
+            const pairs = [...stats.values()].filter((stat) => stat.type === 'candidate-pair');
+            return {
+              state: connection.connectionState,
+              ice: connection.iceConnectionState,
+              gathering: connection.iceGatheringState,
+              signaling: connection.signalingState,
+              checkedPairs: pairs.length,
+              succeededPairs: pairs.filter((pair) => pair.state === 'succeeded').length,
+            };
+          }),
+        ),
+      )
+      .catch(() => []);
+    console.error('Sanitized media transport states:', JSON.stringify(states));
+  }
+  throw error;
+} finally {
+  await Promise.all(browsers.map((browser) => browser.close()));
+}

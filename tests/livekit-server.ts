@@ -21,7 +21,7 @@ export async function startLiveKit(options: { port: number; apiKey: string; apiS
   const configuration = join(directory, 'livekit.json');
   const tcpPort = await freePort();
   // LiveKit's UDP multiplexer may use the same numeric port as TCP signaling.
-  await writeFile(configuration, JSON.stringify({ port: options.port, room: { max_participants: 500, empty_timeout: 120, departure_timeout: 30 }, rtc: { tcp_port: tcpPort, udp_port: options.port, use_external_ip: false, enable_loopback_candidate: true }, keys: { [options.apiKey]: options.apiSecret }, webhook: { api_key: options.apiKey, urls: [options.webhookUrl] }, logging: { level: 'warn' } }));
+  await writeFile(configuration, JSON.stringify({ port: options.port, room: { max_participants: 500, empty_timeout: 120, departure_timeout: 30 }, rtc: { tcp_port: tcpPort, udp_port: options.port, use_external_ip: false, enable_loopback_candidate: true, stun_servers: [`127.0.0.1:${tcpPort}`] }, turn: { enabled: true, udp_port: tcpPort, domain: 'localhost' }, keys: { [options.apiKey]: options.apiSecret }, webhook: { api_key: options.apiKey, urls: [options.webhookUrl] }, logging: { level: 'warn' } }));
   const child = spawn(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['--bind', '127.0.0.1', '--node-ip', '127.0.0.1', '--config', configuration], { stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   let spawnError: Error | undefined;

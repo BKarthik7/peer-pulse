@@ -11,6 +11,7 @@ export class AppConfiguration {
   readonly sessionSecret: string;
   readonly logLevel: string;
   readonly oidcAllowedOrigins: readonly string[];
+  readonly oidcInternalOrigins: Readonly<Record<string, string>>;
   readonly outboxWorkerEnabled: boolean;
   readonly realtimeEnabled: boolean;
   readonly livekitUrl: string;
@@ -67,6 +68,19 @@ export class AppConfiguration {
       this.oidcAllowedOrigins = Object.freeze(origins.map(url => url.origin));
     } catch {
       throw new Error('OIDC_ALLOWED_ORIGINS must list valid trusted provider origins');
+    }
+    try {
+      const mapping: unknown = JSON.parse(environment.OIDC_INTERNAL_ORIGINS ?? '{}');
+      if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) throw new Error('Invalid mapping');
+      this.oidcInternalOrigins = Object.freeze(Object.fromEntries(Object.entries(mapping).map(([publicValue, internalValue]) => {
+        if (typeof internalValue !== 'string') throw new Error('Invalid target');
+        const source = new URL(publicValue);
+        const target = new URL(internalValue);
+        if (!this.oidcAllowedOrigins.includes(source.origin) || [source, target].some(url => !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash)) throw new Error('Invalid origin');
+        return [source.origin, target.origin];
+      })));
+    } catch {
+      throw new Error('OIDC_INTERNAL_ORIGINS must map trusted public origins to explicit internal HTTP origins');
     }
     Object.freeze(this);
   }

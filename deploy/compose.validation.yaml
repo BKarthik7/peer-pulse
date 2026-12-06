@@ -1,0 +1,6 @@
+# Acceptance reaches databases through the application, avoiding host service conflicts.
+services:
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []

@@ -132,7 +132,10 @@ function Institution({ slug, sessionId }: { slug: string; sessionId?: string }) 
         {institution && !loading && (
           <>
             <p>Sign in with your institution account to continue.</p>
-            <a className="button" href={`/auth/${encodeURIComponent(slug)}/start`}>
+            <a
+              className="button"
+              href={`/auth/${encodeURIComponent(slug)}/start${sessionId ? `?returnTo=${encodeURIComponent(`/t/${slug}/sessions/${sessionId}`)}` : ''}`}
+            >
               Sign in with institution <span aria-hidden="true">→</span>
             </a>
           </>
