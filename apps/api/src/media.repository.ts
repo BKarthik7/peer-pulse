@@ -91,7 +91,7 @@ export class MediaRepository {
     return db.insert(mediaRemovals).values({ tenantId, sessionId, identity }).onConflictDoNothing();
   }
 
-  private async authorizeIn(db: TenantDatabase, connection: MediaConnectionRecord): Promise<Principal | null> {
+  async authorizeIn(db: TenantDatabase, connection: MediaConnectionRecord): Promise<Principal | null> {
     if (connection.revokedAt) return null;
     const rows = await db.select({ role: memberships.role, displayName: identities.displayName }).from(loginSessions)
       .innerJoin(memberships, and(eq(memberships.tenantId, loginSessions.tenantId), eq(memberships.userId, loginSessions.userId)))

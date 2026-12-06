@@ -36,5 +36,5 @@ export class MediaWebhookController {
   }
 }
 
-@Module({ imports: [AuthorizationModule, ProjectModule, MeetingModule, OutboxModule], controllers: [MediaController, MediaWebhookController], providers: [MediaControl, MediaRepository, MediaService, MediaWorker], exports: [MediaService, MediaControl, MediaWorker] })
+@Module({ imports: [AuthorizationModule, ProjectModule, MeetingModule, OutboxModule], controllers: [MediaController, MediaWebhookController], providers: [MediaControl, MediaRepository, MediaService, MediaWorker], exports: [MediaService, MediaControl, MediaRepository, MediaWorker] })
 export class MediaModule {}
