@@ -162,7 +162,7 @@ const livekit = {
   keys: { [state.livekitKey]: state.livekitSecret },
   redis: { address: 'redis:6379', password: state.redisPassword },
   room: { max_participants: 500, empty_timeout: 120, departure_timeout: 30 },
-  rtc: { tcp_port: 7881, udp_port: 7882, use_external_ip: false, enable_loopback_candidate: true },
+  rtc: { tcp_port: 7881, udp_port: 7882, use_external_ip: false, enable_loopback_candidate: true, stun_servers: ['127.0.0.1:3478'] },
   turn: { enabled: true, udp_port: 3478, domain: 'localhost' },
   webhook: { api_key: state.livekitKey, urls: ['http://api:3001/api/media/webhook'] },
   logging: { level: 'warn' },
