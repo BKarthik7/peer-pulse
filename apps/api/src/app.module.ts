@@ -11,6 +11,7 @@ import { MembershipModule } from './membership.controller.js';
 import { AcademicModule } from './class.controller.js';
 import { json } from 'express';
 import { RosterModule } from './roster.controller.js';
+import { ProjectModule } from './project.controller.js';
 
 @Controller('api/health')
 export class HealthController {
@@ -22,7 +23,7 @@ export class HealthController {
 
 @Module({
   controllers: [HealthController],
-  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule, RosterModule],
+  imports: [LoggingModule, DatabaseModule, AuthModule, AuthorizationModule, MembershipModule, AcademicModule, RosterModule, ProjectModule],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
