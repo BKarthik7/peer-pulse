@@ -63,3 +63,15 @@ export interface PresenceView { connections: number; participants: number }
 export interface LiveSessionSnapshot { snapshot: MeetingSnapshotView; presence: PresenceView; connectionId: string }
 export interface LiveSessionEvent { id: string; tenantId: string; aggregateId: string; revision: number; type: string; traceId: string | null; createdAt: string }
 export type LiveSyncReply = { ok: true; data: { snapshot: MeetingSnapshotView; presence: PresenceView; resync: boolean } } | { ok: false; error: ApiErrorResponse['error'] };
+
+export interface MediaAccessGrant {
+  connectionId: string; roomName: string; participantIdentity: string; token: string; serverUrl: string; expiresAt: string;
+}
+
+export interface StageParticipantView {
+  connectionId: string; userId: string; displayName: string; slot: number; leaseId: string; expiresAt: string; cameraEnabled: boolean; screenEnabled: boolean;
+}
+
+export interface MediaCapabilitiesView {
+  sessionId: string; revision: number; serverTime: string; participants: StageParticipantView[]; screenOwnerConnectionId: string | null;
+}
