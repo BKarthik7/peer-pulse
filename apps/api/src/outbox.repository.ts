@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { currentLogContext } from '@peer-pulse/logging';
 import { DatabaseService, type TenantDatabase } from './database.js';
-import { tenants } from './schema.js';
 import { eventOutbox, type OutboxRecord } from './outbox.schema.js';
 
 @Injectable()
@@ -15,7 +14,7 @@ export class OutboxRepository {
   }
 
   tenantIds() {
-    return this.database.control(async db => (await db.select({ id: tenants.id }).from(tenants).where(eq(tenants.enabled, true)).orderBy(asc(tenants.id))).map(tenant => tenant.id));
+    return this.database.control(async db => (await db.execute<{ id: string }>(sql`select pulse.work_tenant_ids() as id`)).rows.map(tenant => tenant.id));
   }
 
   claim(tenantId: string, limit = 10) {

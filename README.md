@@ -23,7 +23,7 @@ The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, Live
 
 ## Run the workspace
 
-Use Node.js 24 LTS and install Redis locally (`sudo apt-get install redis-server` on Ubuntu), then install and check the workspace.
+Use Node.js 24 LTS and install Redis locally (`sudo apt-get install redis-server` on Ubuntu). Media integration tests also require Chrome and the self-hosted LiveKit 1.13.11 executable. Download the official release archive for your platform, verify it against its `checksums.txt`, and set `LIVEKIT_SERVER_BIN` to the extracted executable or put `livekit-server` on `PATH`. CI performs these installations explicitly.
 
 ```sh
 npm ci
@@ -39,6 +39,8 @@ Tests launch an isolated PostgreSQL 18 process using development-only binaries, 
 Tests also launch an isolated, password-protected Redis process on a temporary loopback port. Set `REDIS_SERVER_BIN` to a Redis executable outside `PATH`, or use a dedicated `TEST_REDIS_URL`. Test Redis data must be disposable. Application event workers run by default outside tests and can be disabled with `OUTBOX_WORKER_ENABLED=false`. Failed delivery stays in PostgreSQL for retry. Each tenant has a bounded Redis event stream and a fanout channel. Reconnecting clients recover authoritative state from session snapshots.
 
 Live updates use `/live/socket.io` with WebSocket transport. Connect using the institution cookie and handshake auth `{ tenantId, sessionId, csrfToken }` from the configured public origin. The server sends `session.snapshot`, `session.changed`, `presence.updated`, and `session.ended`. Request `session.sync` with an optional `knownRevision` and an acknowledgement callback to receive an authoritative snapshot. The web application's `LiveSessionClient` handles revision gaps and duplicate notifications. Live updates run by default outside tests and can be disabled with `REALTIME_ENABLED=false`.
+
+The API uses `LIVEKIT_URL`, `LIVEKIT_PUBLIC_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` for the self-hosted media server. Configure its signed webhook destination as `/api/media/webhook`. Authorized participants request a sixty-second room grant at `POST /api/tenants/<tenant-id>/sessions/<session-id>/media/access` with a new `{ "connectionId": "<uuid>" }`. Media is available in lobby and live sessions. Grants initially permit subscribing and explicitly deny publishing tracks or data. Stage and screen permissions are added by the subsequent media goals.
 
 Institution sign-in begins at `/auth/<institution-slug>/start`. A verified OIDC callback creates an HttpOnly institution-specific cookie and redirects to `/t/<institution-slug>`. Login sessions expire after eight hours or thirty minutes of inactivity. `GET /api/tenants/<tenant-id>/auth/session` returns current permissions and a CSRF token. State-changing requests require the configured public origin and the `x-csrf-token` header. `DELETE` on the same session endpoint logs out.
 

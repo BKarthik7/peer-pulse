@@ -7,10 +7,12 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.22.0"
   },
   "overrides": {
-    "engine.io-client": { "ws": "^8.23.1" }
+    "engine.io-client": {
+      "ws": "^8.23.1"
+    }
   },
   "scripts": {
     "db:migrate": "npm run build:packages && npm run build -w @peer-pulse/api && node apps/api/dist/migrate.js",
@@ -23,6 +25,7 @@
     "dev:web": "npm run dev -w @peer-pulse/web"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/express": "^5.0.6",
     "@types/node": "^22.15.0",
     "@types/pg": "^8.23.1",
