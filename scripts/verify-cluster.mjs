@@ -3,6 +3,7 @@ import { access, mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
+import { backupCluster } from './backup-cluster.mjs';
 
 const cluster = `peer-pulse-verify-${process.pid}`;
 const kind = resolve('.local/bin/kind');
@@ -119,6 +120,24 @@ try {
   await run(process.execPath, ['tests/stack-browser.mjs'], {
     env: { ...env, STACK_MEDIA_RELAY: '1', STACK_MEDIA_RELAY_TLS: '1' },
   });
+  const backup = await backupCluster(deployment);
+  const listing = await kubectl(
+    [
+      'exec',
+      '-i',
+      '-n',
+      settings.namespace,
+      `${settings.prefix}-postgres-0`,
+      '--',
+      'pg_restore',
+      '--list',
+    ],
+    { input: await readFile(resolve(backup, 'peerpulse.dump')), capture: true },
+  );
+  assert(
+    listing.includes('TABLE DATA pulse evaluation_submissions'),
+    'The actual backup must contain persisted evaluations',
+  );
   console.log(
     'Kubernetes SSO, tenant workflows, private signaling, direct screen playback and TURN/TLS playback passed.',
   );
