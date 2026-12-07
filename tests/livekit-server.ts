@@ -16,7 +16,7 @@ export async function freePort(): Promise<number> {
   });
 }
 
-export async function startLiveKit(options: { port: number; apiKey: string; apiSecret: string; webhookUrl: string }) {
+export async function startLiveKit(options: { port: number; apiKey: string; apiSecret: string; webhookUrl: string; env?: NodeJS.ProcessEnv }) {
   const directory = await mkdtemp(join(tmpdir(), 'peer-pulse-livekit-tests-'));
   const configuration = join(directory, 'livekit.json');
   const tcpPort = await freePort();
@@ -24,7 +24,7 @@ export async function startLiveKit(options: { port: number; apiKey: string; apiS
   // Ethernet and loopback sockets to 127.0.0.1 makes UDP selection depend on interface order.
   // LiveKit's UDP multiplexer may use the same numeric port as TCP signaling.
   await writeFile(configuration, JSON.stringify({ port: options.port, room: { max_participants: 500, empty_timeout: 120, departure_timeout: 30 }, rtc: { tcp_port: tcpPort, udp_port: options.port, use_external_ip: false, enable_loopback_candidate: true, ips: { includes: ['127.0.0.1/32'] }, stun_servers: [`127.0.0.1:${tcpPort}`] }, turn: { enabled: true, udp_port: tcpPort, domain: 'localhost', allow_restricted_peer_cidrs: ['127.0.0.1/32'] }, keys: { [options.apiKey]: options.apiSecret }, webhook: { api_key: options.apiKey, urls: [options.webhookUrl] }, logging: { level: 'warn' } }));
-  const child = spawn(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['--bind', '127.0.0.1', '--node-ip', '127.0.0.1', '--config', configuration], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['--bind', '127.0.0.1', '--node-ip', '127.0.0.1', '--config', configuration], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...options.env } });
   let output = '';
   let spawnError: Error | undefined;
   child.on('error', error => { spawnError = error; });
@@ -48,5 +48,5 @@ export async function startLiveKit(options: { port: number; apiKey: string; apiS
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   } catch (error) { await close(); throw error; }
-  return { close };
+  return { close, pid: child.pid! };
 }
