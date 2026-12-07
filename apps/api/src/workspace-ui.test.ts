@@ -260,13 +260,18 @@ it('completes staff setup, presentation, peer evaluation and staff export', asyn
   await teacher.getByRole('button', { name: 'Refresh results' }).click();
   await browserExpect(teacher.locator('.metric-grid strong').first()).toHaveText('1 / 1');
   expect(await peer.getByRole('heading', { name: 'Staff results' }).count()).toBe(0);
+  const documentIdentity = await teacher.evaluate(() => { (window as any).exportDocument = crypto.randomUUID(); return (window as any).exportDocument; });
   const download = teacher.waitForEvent('download');
   await teacher.getByRole('link', { name: 'Download CSV' }).click();
   const exported = await download;
   expect(await readFile((await exported.path())!, 'utf8')).toContain('Thoughtful UI feedback');
+  expect(await teacher.evaluate(() => (window as any).exportDocument)).toBe(documentIdentity);
   await teacher.getByRole('button', { name: 'Complete round', exact: true }).click();
   await teacher.getByRole('button', { name: 'Close session', exact: true }).click();
   await browserExpect(teacher.getByText('Session completed', { exact: true })).toBeVisible();
+  await browserExpect(peer.getByText('Session completed', { exact: true })).toBeVisible();
+  const endedSession = new URL(teacher.url()).pathname.split('/').at(-1)!;
+  await vi.waitFor(async () => expect((await fixture.owner.query('SELECT count(*)::int AS count FROM pulse.media_connections WHERE tenant_id=$1 AND session_id=$2 AND connected=true', [fixture.tenantId, endedSession])).rows[0].count).toBe(0), { timeout: 10_000 });
 }, 60_000);
 
 it('publishes explicit camera capture to another browser and stops capture on leaving the stage', async () => {
