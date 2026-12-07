@@ -16,7 +16,7 @@ export async function freePort(): Promise<number> {
   });
 }
 
-export async function startLiveKit(options: { port: number; apiKey: string; apiSecret: string; webhookUrl: string; env?: NodeJS.ProcessEnv }) {
+export async function startLiveKit(options: { port: number; apiKey: string; apiSecret: string; webhookUrl: string; env?: NodeJS.ProcessEnv; onStderr?: (chunk: string) => void }) {
   const directory = await mkdtemp(join(tmpdir(), 'peer-pulse-livekit-tests-'));
   const configuration = join(directory, 'livekit.json');
   const tcpPort = await freePort();
@@ -29,7 +29,7 @@ export async function startLiveKit(options: { port: number; apiKey: string; apiS
   let spawnError: Error | undefined;
   child.on('error', error => { spawnError = error; });
   child.stdout.on('data', chunk => { output = (output + String(chunk)).slice(-8000); });
-  child.stderr.on('data', chunk => { output = (output + String(chunk)).slice(-8000); });
+  child.stderr.on('data', chunk => { output = (output + String(chunk)).slice(-8000); options.onStderr?.(String(chunk)); });
   const closed = new Promise<void>(resolve => { child.once('close', () => resolve()); });
   const close = async () => {
     child.kill('SIGTERM');
