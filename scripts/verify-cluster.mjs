@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
 import { backupCluster } from './backup-cluster.mjs';
 import { verifyRestore } from './verify-restore.mjs';
+import { verifyKibanaUi } from './verify-kibana-ui.mjs';
 import { checkMediaLogs } from './check-media-logs.mjs';
 import { installObservability, verifyClusterTelemetry } from './observability-cluster.mjs';
 
@@ -203,8 +204,9 @@ try {
     'The actual backup must contain persisted evaluations',
   );
   await verifyRestore(deployment, backup);
-  await installObservability(deployment, { sampleRatio: 1 });
+  const observability = await installObservability(deployment, { sampleRatio: 1 });
   await verifyClusterTelemetry(deployment);
+  await verifyKibanaUi(deployment, observability.state, trustDatabase);
   console.log(
     'Kubernetes SSO, tenant workflows, private signaling, direct screen playback and TURN/TLS playback passed.',
   );
