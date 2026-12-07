@@ -35,12 +35,20 @@ jobs:
           curl --fail --location --retry 3 --output checksums.txt https://github.com/livekit/livekit/releases/download/v1.13.11/checksums.txt
           sha256sum --check --ignore-missing checksums.txt
           tar -xzf livekit_1.13.11_linux_amd64.tar.gz
-      - run: npx playwright install --with-deps chrome
+      - run: npx playwright install --with-deps chrome firefox webkit
       - name: Install checksum-verified local cluster tools
         run: npm run cluster:tools
       - run: npm run cluster:lint
       - run: npm run typecheck
       - run: npm test
+      - name: Verify academic workflows in Firefox
+        env:
+          WORKSPACE_BROWSER: firefox
+        run: npx vitest run apps/api/src/workspace-ui.test.ts -t 'finds an institution|completes staff setup|manages institution roles'
+      - name: Verify academic workflows in WebKit
+        env:
+          WORKSPACE_BROWSER: webkit
+        run: npx vitest run apps/api/src/workspace-ui.test.ts -t 'finds an institution|completes staff setup|manages institution roles'
       - name: Install checksum-verified local media load generator
         run: npm run capacity:tools
       - name: Smoke-test the media measurement harness with 20 attendees
