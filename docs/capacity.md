@@ -1,0 +1,47 @@
+# Capacity measurements
+
+The target is 500 total attendees, including at most 12 publishing connections and one screen owner. The configured connection limit does not establish usable capacity. A successful measurement must retain every expected connection and media track, report no subscriber errors, and keep the load generator's aggregate packet-loss estimate at or below 1%.
+
+## Reproduce the isolated media test
+
+Use Linux, Node.js 24, Chrome, and the checksum-verified LiveKit 1.13.11 server described in the README. Install the pinned LiveKit CLI, then run:
+
+```sh
+npm run capacity:tools
+LIVEKIT_SERVER_BIN=/path/to/livekit-server npm run capacity:media
+```
+
+The installer verifies the official CLI 2.20.2 archive against its pinned SHA-256. The measurement creates a fresh SFU bound to loopback with temporary credentials; it does not connect to an existing application installation or a hosted service. The CLI uses an empty local configuration file and its embedded synthetic media. Results go into a new private `.local/capacity/<timestamp>-<id>/report.json`. Raw generator logs and failure diagnostics stay private and must not be published without review.
+
+The default scenario has 12 publishers and 488 subscribers. One real Chrome participant publishes a fake camera, microphone, and animated 1280×720/10fps screen; the CLI supplies the other 11 camera/microphone publishers and all subscribers. Audio and video publisher counts refer to the same CLI participants. Cameras use H.264 simulcast and a 4×4 subscriber layout; the browser's screen uses a single H.264 layer capped at 2Mbps. The scene is synthetic and does not represent worst-case desktop content.
+
+The generator ramps at 10 connections/second, then holds its clients for 60 seconds after connection setup. The harness checks actual SFU participant/publisher/track/screen counts during that steady period, independently of the CLI's exit code. It requires all 12,200 subscriber tracks: `(12 cameras + 12 microphones + 1 screen) × 488 subscribers`. The CLI's own expected-track denominator excludes the three browser tracks, so the harness calculates the correct total itself. A zero CLI exit code alone cannot pass the test.
+
+The report records the machine, scenario, steady observations, packet loss, errors, and separate SFU/generator CPU, RSS, and file-descriptor samples. CPU 100% means one logical core. Go memory targets are soft GC targets, not container memory limits: the default SFU target is 8GiB and the generator target is 4GiB. The harness also records SFU garbage-collection observations. It stops on a deadline, bounds its raw log, and shuts down its own processes on cancellation.
+
+For a smoke test or to reproduce a different resource target:
+
+```sh
+npm run capacity:media -- --attendees 20 --publishers 3 --seconds 10 --sfu-memory 2GiB
+npm run capacity:media -- --attendees 500 --publishers 12 --seconds 60 --sfu-memory 2GiB
+```
+
+## Recorded observations
+
+Local hardware: Intel Core i7-12850HX, 24 available logical CPUs, approximately 31GiB RAM, Linux 7.0.0-44, Node.js 24.23.0. SFU, generator, and Chrome share that machine.
+
+| Scenario | Outcome | Received tracks | Aggregate loss | Notes |
+| --- | --- | --- | --- | --- |
+| 20 attendees, 3 publishers, one screen, 10 steady seconds, 2GiB SFU target | Passed smoke test | 119/119 | 0% | No subscriber errors. |
+| 500 attendees, 12 publishers, one screen, 60 steady seconds, 2GiB SFU target | Failed quality threshold | 12,200/12,200 | 39.591% | All 500 connected; no steady presence failures or subscriber errors. SFU peak CPU 1,900.8%, RSS 2,513.8MiB; generator peak CPU 608.6%, RSS 3,445.7MiB. |
+| 500 attendees, 12 publishers, one screen, 60 steady seconds, 8GiB SFU target | Failed quality threshold | 12,200/12,200 | 45.864% | Extra memory reduced mean SFU CPU from 1,374.7% to 485.1%; it did not fix reported loss. |
+| 100 attendees, 12 publishers, one screen, 20 steady seconds, 8GiB SFU target | Failed quality threshold | 2,200/2,200 | 3.583% | Fewer connections improved loss, but the threshold still failed. |
+| 500 attendees, 1 publisher, one screen, 20 steady seconds, 8GiB SFU target | Passed this short diagnostic | 1,497/1,497 | 0% | No subscriber errors or steady presence failures. This does not certify the 12-publisher scenario. |
+
+Failed runs are retained as failed results. Their connection and track counts are not usable-capacity claims. The controlled cases distinguish connection scale from simultaneous media fanout, but do not yet establish whether the limiting factor is the SFU, the single-process generator, or their combination on the same host.
+
+## Limits of this measurement
+
+This tests SFU transport with administrative grants and synthetic media on one host. It does not measure 500 application sign-ins, tenant authorization requests, UI rendering, WAN conditions, TURN/TLS overhead, or end-to-end audio/video latency. Browser acceptance covers actual application authorization and screen playback separately. Packet loss here is the pinned generator's sample-builder estimate, rather than an independent packet capture.
+
+The default local Helm SFU has a two-CPU/1GiB limit. Native host measurements do not certify that smaller deployment profile. A production capacity claim requires appropriate dedicated server/generator hardware, representative content and network conditions, and repeated steady runs. A room remains on one media node; adding API or SFU replicas alone does not distribute that room's media load.

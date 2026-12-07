@@ -40,7 +40,9 @@
     "cluster:up": "node scripts/cluster.mjs",
     "cluster:verify": "node scripts/verify-cluster.mjs",
     "cluster:backup": "node scripts/backup-cluster.mjs",
-    "cluster:observability": "node scripts/observability-cluster.mjs"
+    "cluster:observability": "node scripts/observability-cluster.mjs",
+    "capacity:tools": "node scripts/install-load-tools.mjs",
+    "capacity:media": "node scripts/measure-media.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
