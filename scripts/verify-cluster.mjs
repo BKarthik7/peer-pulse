@@ -213,8 +213,9 @@ try {
     'Kubernetes validation failed; collecting workload status and sanitized service logs.',
   );
   if (deployment) {
+    const diagnostics = args => deployment.kubectl(args).catch(() => {});
     try {
-      await deployment.kubectl([
+      await diagnostics([
         'get',
         'pods,services,pvc,jobs',
         '-n',
@@ -222,7 +223,7 @@ try {
         '-o',
         'wide',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'logs',
         '-n',
         deployment.settings.namespace,
@@ -233,7 +234,7 @@ try {
         '--tail=60',
         '--max-log-requests=20',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'logs',
         '-n',
         deployment.settings.namespace,
@@ -244,7 +245,7 @@ try {
         '--tail=100',
         '--max-log-requests=5',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'get',
         'gateway,httproute,endpointslices',
         '-n',
@@ -252,20 +253,20 @@ try {
         '-o',
         'yaml',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'get',
         'pods,pvc,jobs',
         '-n',
         'peer-pulse-observability',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'get',
         'events',
         '-n',
         'peer-pulse-observability',
         '--sort-by=.lastTimestamp',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'logs',
         '-n',
         'peer-pulse-observability',
@@ -276,7 +277,7 @@ try {
         '--tail=60',
         '--max-log-requests=12',
       ]);
-      await deployment.kubectl([
+      await diagnostics([
         'get',
         'events',
         '-n',
