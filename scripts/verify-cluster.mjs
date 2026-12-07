@@ -5,6 +5,7 @@ import { connect as connectTls } from 'node:tls';
 import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
 import { backupCluster } from './backup-cluster.mjs';
+import { verifyRestore } from './verify-restore.mjs';
 import { checkMediaLogs } from './check-media-logs.mjs';
 import { installObservability, verifyClusterTelemetry } from './observability-cluster.mjs';
 
@@ -201,6 +202,7 @@ try {
     listing.includes('TABLE DATA pulse evaluation_submissions'),
     'The actual backup must contain persisted evaluations',
   );
+  await verifyRestore(deployment, backup);
   await installObservability(deployment, { sampleRatio: 1 });
   await verifyClusterTelemetry(deployment);
   console.log(
