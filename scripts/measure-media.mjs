@@ -1,31 +1,34 @@
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseArgs, stripVTControlCharacters } from 'node:util';
+import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { freePort, startLiveKit } from '../tests/livekit-server.ts';
+import { MediaLoadGenerator } from './media-load-generator.mjs';
 import { capacityHost, processSampler } from './capacity-metrics.mjs';
 
-const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' } } });
-const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp);
-assert([attendees, publishers, seconds, ramp].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
+const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' } } });
+const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
+assert([attendees, publishers, seconds, ramp, shards].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
 assert(publishers >= 1 && publishers <= 12 && attendees > publishers && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
 assert(seconds >= 10 && seconds <= 300 && ramp >= 1 && ramp <= 10, 'Use 10–300 steady seconds and 1–10 joins per second');
 assert(['2GiB', '4GiB', '8GiB'].includes(values['sfu-memory']), 'Use an explicit 2GiB, 4GiB or 8GiB SFU Go memory target');
+assert(shards >= 1 && shards <= 5 && shards < attendees, 'Use 1–5 generator processes');
+assert([0, 16, 32, 64].includes(batchSize), 'Use disabled batching or an explicit batch of 16, 32 or 64 datagrams');
 const cli = resolve('.local/bin/lk');
 assert.equal(execFileSync(cli, ['--version'], { encoding: 'utf8' }).trim(), 'lk version 2.20.2', 'Install the checksum-verified LiveKit CLI 2.20.2');
+assert.equal(execFileSync(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['--version'], { encoding: 'utf8' }).trim(), 'livekit-server version 1.13.11', 'Use the pinned LiveKit 1.13.11 server for reproducible measurements');
 const directory = resolve('.local/capacity', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
 await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
-const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
 const sampleProcess = processSampler();
-report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goProcessors: report.host.availableCpus };
+report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
 report.sfuGc = { collections: 0, cumulativeCpuPercent: null, peakLiveHeapMiB: 0, lastHeapGoalMiB: null };
 let gcTail = '';
 let sfuDiagnostics = '';
@@ -40,10 +43,11 @@ const observeGc = chunk => {
 };
 const apiKey = `capacity-${randomUUID()}`, apiSecret = randomBytes(40).toString('base64url');
 const server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<!doctype html><title>Local capacity fixture</title>'); });
-let native, browser, child, closed, monitor, log;
-let finished = false, tail = '', logBytes = 0, steadyAt;
-let cancelled = false, logFailure = false, deadline;
-const cancel = () => { cancelled = true; child?.kill('SIGTERM'); };
+let native, browser, closed, monitor;
+const generators = [];
+let finished = false, steadyAt;
+let cancelled = false, deadline;
+const cancel = () => { cancelled = true; generators.forEach(generator => generator.stop()); };
 process.once('SIGINT', cancel);
 process.once('SIGTERM', cancel);
 let inventoryErrors = 0, steadyFailures = 0, steadySamples = 0, peakParticipants = 0;
@@ -52,13 +56,13 @@ try {
   const httpPort = server.address().port;
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc });
+  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
   const rooms = new RoomServiceClient(url, apiKey, apiSecret, { requestTimeout: 5, failover: false });
   const room = `capacity_${randomUUID()}`;
   await rooms.createRoom({ name: room, maxParticipants: attendees });
   const token = new AccessToken(apiKey, apiSecret, { identity: 'capacity-screen', ttl: '1h' });
   token.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: false, canPublishData: false, canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE] });
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${httpPort}`);
   await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
@@ -81,27 +85,25 @@ try {
     await room.localParticipant.publishTrack(track, { source: sdk.Track.Source.ScreenShare, videoCodec: 'h264', simulcast: false, videoEncoding: { maxBitrate: 2_000_000, maxFramerate: 10 } });
   }, { url: url.replace('http:', 'ws:'), token: await token.toJwt() });
   assert(!cancelled, 'Capacity measurement cancelled');
-  log = createWriteStream(resolve(directory, 'generator.log'), { flags: 'wx', mode: 0o600 });
-  log.on('error', () => { logFailure = true; child?.kill('SIGKILL'); });
-  child = spawn(cli, ['--legacy-auth', '--config', resolve(directory, 'empty.toml'), '--url', url, 'perf', 'load-test', '--room', room, '--video-publishers', String(publishers - 1), '--audio-publishers', String(publishers - 1), '--subscribers', String(attendees - publishers), '--duration', `${seconds}s`, '--num-per-second', String(ramp), '--layout', '4x4', '--video-codec', 'h264', '--video-resolution', 'high'], { env: { ...process.env, LIVEKIT_API_KEY: apiKey, LIVEKIT_API_SECRET: apiSecret, LIVEKIT_URL: url, LIVEKIT_LEGACY_AUTH: '1', GOMEMLIMIT: '4GiB', GOMAXPROCS: String(report.host.availableCpus), NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  for (const output of [child.stdout, child.stderr]) {
-    output.pipe(log, { end: false });
-    output.on('data', chunk => {
-      logBytes += chunk.length;
-      tail = (tail + chunk.toString()).slice(-262144);
-      if (!steadyAt && tail.includes('Finished connecting to room, waiting')) steadyAt = Date.now();
-      if (logBytes > 64 * 1024 * 1024) child.kill('SIGKILL');
-    });
+  let remaining = attendees - 1, remainingPublishers = publishers - 1;
+  for (let index = 0; index < shards; index++) {
+    const connections = Math.ceil(remaining / (shards - index));
+    const videoPublishers = Math.min(remainingPublishers, connections);
+    generators.push(new MediaLoadGenerator({ cli, directory, index, url, room, publishers: videoPublishers, subscribers: connections - videoPublishers, seconds, ramp: ramp / shards, processors: report.resourceTargets.goProcessorsPerGenerator, apiKey, apiSecret }));
+    remaining -= connections; remainingPublishers -= videoPublishers;
   }
-  closed = new Promise(accept => { child.once('error', () => accept(-1)); child.once('close', code => accept(code)); });
-  deadline = setTimeout(() => child.kill('SIGKILL'), (Math.ceil(attendees / ramp) + seconds + 90) * 1000);
+  closed = Promise.all(generators.map(generator => generator.exit));
+  deadline = setTimeout(() => generators.forEach(generator => generator.stop()), (Math.ceil(attendees / ramp) + seconds + 90) * 1000);
   monitor = (async () => {
     while (!finished) {
       let participants = [];
       try { participants = await rooms.listParticipants(room); } catch { inventoryErrors++; }
       const active = participants.filter(participant => participant.state === ParticipantInfo_State.ACTIVE);
       const tracks = active.flatMap(participant => participant.tracks);
-      const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator: child.pid ? await sampleProcess(child.pid) : null };
+      if (!steadyAt && generators.every(generator => generator.readyAt)) steadyAt = Math.max(...generators.map(generator => generator.readyAt));
+      const processes = (await Promise.all(generators.map(generator => generator.pid ? sampleProcess(generator.pid) : null))).filter(Boolean);
+      const generator = processes.length ? { cpuPercent: processes.reduce((sum, process) => sum + (process.cpuPercent ?? 0), 0), rssBytes: processes.reduce((sum, process) => sum + process.rssBytes, 0), fileDescriptors: processes.reduce((sum, process) => sum + process.fileDescriptors, 0) } : null;
+      const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator };
       peakParticipants = Math.max(peakParticipants, active.length);
       if (steadyAt && Date.now() - steadyAt > 2000 && Date.now() - steadyAt < (seconds - 2) * 1000) {
         steadySamples++;
@@ -112,25 +114,37 @@ try {
       await delay(1000);
     }
   })();
-  const exit = await closed;
+  const exits = await closed;
   clearTimeout(deadline);
   finished = true;
   await monitor;
-  if (!log.destroyed) await new Promise(accept => log.end(accept));
-  const total = stripVTControlCharacters(tail).split('\n').findLast(line => /Total\s/.test(line) && /\d+\/\d+/.test(line));
-  const parsed = total?.replace(/[│┃|]/g, ' ').trim().match(/^Total\s+(\d+)\/(\d+)\s+(.+?)\s+(\d+)\s+\((\d+(?:\.\d+)?)%\)\s+(\d+)\s*$/);
-  report.result = { exit, peakParticipants, steadySamples, steadyFailures, inventoryErrors, receivedTracks: parsed ? Number(parsed[1]) : null, expectedReceivedTracks: (publishers * 2 + 1) * (attendees - publishers), generatorExpectedTracks: parsed ? Number(parsed[2]) : null, aggregateBitrate: parsed?.[3] ?? null, droppedPackets: parsed ? Number(parsed[4]) : null, packetLossPercent: parsed ? Number(parsed[5]) : null, subscriberErrors: parsed ? Number(parsed[6]) : null };
-  report.passed = !cancelled && !logFailure && exit === 0 && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && report.result.receivedTracks === report.result.expectedReceivedTracks && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
+  const results = await Promise.all(generators.map(generator => generator.finish()));
+  const summaries = results.map(result => result.summary);
+  const complete = summaries.every(Boolean);
+  const packets = results.reduce((sum, result) => sum + result.packets, 0);
+  const dropped = complete ? summaries.reduce((sum, summary) => sum + summary.dropped, 0) : null;
+  const rows = results.reduce((sum, result) => sum + result.trackRows, 0);
+  report.result = { exit: exits.every(exit => exit === 0) ? 0 : (exits.find(exit => exit !== 0) ?? -1), peakParticipants, steadySamples, steadyFailures, inventoryErrors,
+    receivedTracks: complete ? summaries.reduce((sum, summary) => sum + summary.tracks, 0) : null,
+    expectedReceivedTracks: (publishers * 2 + 1) * (attendees - publishers),
+    generatorExpectedTracks: complete ? summaries.reduce((sum, summary) => sum + summary.expected, 0) : null,
+    aggregateBitrate: complete ? summaries.map(summary => summary.bitrate).join(' + ') : null,
+    receivedPackets: packets, droppedPackets: dropped,
+    packetLossPercent: complete && packets + dropped > 0 ? dropped / (packets + dropped) * 100 : null,
+    subscriberErrors: complete ? summaries.reduce((sum, summary) => sum + summary.errors, 0) : null,
+    emptyTracks: results.reduce((sum, result) => sum + result.emptyTracks, 0), parsedTrackRows: rows, generatorResults: results,
+  };
+  report.passed = !cancelled && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
 } catch (error) {
   await writeFile(resolve(directory, 'failure.log'), String(error?.stack ?? error).slice(0, 16000), { mode: 0o600 });
   report.failure = 'Benchmark setup or measurement failed; inspect private artifacts without publishing credentials or candidate addresses.';
 } finally {
   finished = true;
   clearTimeout(deadline);
-  child?.kill('SIGKILL');
+  generators.forEach(generator => generator.stop());
   await closed;
   await monitor;
-  if (log && !log.writableEnded && !log.destroyed) await new Promise(accept => log.end(accept));
+  await Promise.allSettled(generators.map(generator => generator.finish()));
   await Promise.allSettled([browser?.close(), native?.close(), new Promise(accept => server.close(accept))]);
   process.removeListener('SIGINT', cancel);
   process.removeListener('SIGTERM', cancel);
