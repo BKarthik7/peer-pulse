@@ -50,15 +50,32 @@ npm run cluster:backup
 
 This creates a new private directory under `.local/backups`, streams `globals.sql`, `peerpulse.dump`, and `keycloak.dump`, then records their byte counts and SHA-256 digests in `manifest.json`. Only a completed backup has that manifest. Role password hashes, SSO identities and academic feedback are sensitive; retain the private permissions and keep a protected copy outside the cluster. Database dumps are individually consistent snapshots. Avoid simultaneous administrative identity/provisioning changes when taking the pair.
 
-Restore into a fresh isolated PostgreSQL 18 instance first. Initialize that instance with a different superuser name, such as `restore_owner`, so the saved `peerpulse_owner` role can be created. Restore globals before either database, create `peerpulse` owned by `peerpulse_owner` and `keycloak` owned by `keycloak`, then restore each custom archive with `pg_restore --exit-on-error --single-transaction`. Run these operations inside the isolated instance:
+Restore into a fresh isolated PostgreSQL 18 instance first. Initialize it with the original bootstrap superuser name `peerpulse_owner` and an empty operator database `restore_validation`. Confirm that this role has OID 10. Using another bootstrap name breaks PostgreSQL 18 restoration of the original role-membership grantor; this is reproduced by `tests/globals-restore.test.ts` and described in the [upstream PostgreSQL discussion](https://www.postgresql.org/message-id/CA%2BC_kKWHMP4c56jx1BPvP1jmjp2pmBu0Cw07fPVECUmkJSnT4w@mail.gmail.com).
+
+From the repository, verify the private backup and prepare a separate globals restore file. Set `directory` to the completed backup directory. This removes only the duplicate `CREATE ROLE peerpulse_owner` statement because `initdb` already created that identity; it preserves its attributes/password, every other role, original grantors, and membership options. The original archive stays unchanged for checksum verification.
+
+```js
+// Run with node --input-type=module from the repository root.
+import { readFile, writeFile } from 'node:fs/promises';
+import { verifyBackup } from './scripts/verify-backup.mjs';
+import { preparePeerPulseGlobals } from './scripts/restore-globals.mjs';
+const directory = '.local/backups/REPLACE_WITH_COMPLETED_BACKUP';
+await verifyBackup(directory);
+await writeFile(`${directory}/globals.restore.sql`,
+  preparePeerPulseGlobals(await readFile(`${directory}/globals.sql`)),
+  { flag: 'wx', mode: 0o600 });
+```
+
+Mount that private directory at `/backup` in the isolated instance. Restore globals before either database, preserve owners and privileges, and apply the database connection ACLs:
 
 ```sh
-psql -U restore_owner --set ON_ERROR_STOP=1 -f /backup/globals.sql
-createdb -U restore_owner --owner=peerpulse_owner peerpulse
-createdb -U restore_owner --owner=keycloak keycloak
-pg_restore -U restore_owner --dbname=peerpulse --exit-on-error --single-transaction /backup/peerpulse.dump
-pg_restore -U restore_owner --dbname=keycloak --exit-on-error --single-transaction /backup/keycloak.dump
-psql -U restore_owner --dbname=postgres --set ON_ERROR_STOP=1 <<'SQL'
+psql -X -U peerpulse_owner -d restore_validation -c "SELECT oid=10 FROM pg_roles WHERE rolname='peerpulse_owner'"
+psql -X -U peerpulse_owner -d restore_validation --set ON_ERROR_STOP=1 -f /backup/globals.restore.sql
+createdb -U peerpulse_owner --owner=peerpulse_owner peerpulse
+createdb -U peerpulse_owner --owner=keycloak keycloak
+pg_restore -U peerpulse_owner --dbname=peerpulse --exit-on-error --single-transaction /backup/peerpulse.dump
+pg_restore -U peerpulse_owner --dbname=keycloak --exit-on-error --single-transaction /backup/keycloak.dump
+psql -X -U peerpulse_owner --dbname=restore_validation --set ON_ERROR_STOP=1 <<'SQL'
 REVOKE ALL ON DATABASE peerpulse FROM PUBLIC;
 GRANT CONNECT ON DATABASE peerpulse TO peerpulse_runtime;
 REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
@@ -68,7 +85,9 @@ SQL
 
 Preserve object owners and ACLs: do not use `--no-owner` or `--no-privileges`. Otherwise a SECURITY DEFINER function can acquire the restore superuser as its owner and defeat the runtime role boundary. Verify function owners are the original restricted provisioning/worker roles, that `peerpulse_runtime` is NOINHERIT and cannot assume those roles, and that restored tenant/evaluation counts agree before pointing an application at the restored instance. Retain matching deployment secrets and certificates alongside the databases. Redis presence/cache can rebuild; authoritative work and retriable events remain in PostgreSQL.
 
-The cluster acceptance command creates real backups and verifies the evaluation archive inventory. A full restore-and-recovery exercise is part of the later recovery milestone.
+Before any cutover, run `tests/restore-audit.sql` against the restored `peerpulse` database using its owner. It verifies restricted definer ownership, runtime role attributes, and positive/negative tenant reads. It also revokes every restored application login and media connection, removes pending OIDC flows, and clears publishing leases. A backup predates later logouts and role removals: review authorization changes since the backup, invalidate restored Keycloak SSO sessions through its Admin API, and drain existing SFU connections and transient Redis state before accepting traffic. Restart application workers against the restored database and require fresh sign-in. Keep the old installation stopped during cutover.
+
+The cluster acceptance command creates actual backups and restores globals plus both databases into a disposable PostgreSQL pod in a separate namespace with denied network ingress/egress. It compares academic and identity row counts/content fingerprints, requires persisted evaluations, runs the restore security/session audit, and reports elapsed restore time. It deletes only its own validation namespace afterward; it does not switch application databases. Database restoration alone does not prove a complete identity/SFU cutover.
 
 ## Validation
 
