@@ -6,6 +6,7 @@ import { get } from 'node:https';
 import assert from 'node:assert/strict';
 import { run } from './cluster.mjs';
 import { configureObservability } from './observability-config.mjs';
+import { checkRollingTraffic } from './check-rollout.mjs';
 
 const namespace = 'peer-pulse-observability';
 
@@ -51,8 +52,9 @@ export async function installObservability(deployment, { sampleRatio = 0.25 } = 
     '--wait', '--wait-for-jobs', '--timeout', '15m']);
   const override = resolve('.local/observability/application-values.json');
   await writeFile(override, JSON.stringify({ observability: { enabled: true, namespace, sampleRatio } }), { mode: 0o600 });
-  await helm(['upgrade', settings.release, 'deploy/helm/peer-pulse', '--namespace', settings.namespace,
-    '-f', '.local/kubernetes/values.json', '-f', override, '--wait', '--wait-for-jobs', '--timeout', '10m']);
+  await checkRollingTraffic(settings.publicUrl, await readFile('.local/kubernetes/ca.crt'), () =>
+    helm(['upgrade', settings.release, 'deploy/helm/peer-pulse', '--namespace', settings.namespace,
+      '-f', '.local/kubernetes/values.json', '-f', override, '--wait', '--wait-for-jobs', '--timeout', '10m']));
   console.log('Private Kubernetes logs, traces and metrics are enabled. Use kubectl port-forward for operator dashboards.');
   return { namespace, state };
 }
