@@ -18,6 +18,7 @@ spec:
   replicas: {{ $settings.replicas }}
   {{- end }}
   revisionHistoryLimit: 3
+  minReadySeconds: 5
   strategy:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   selector:
@@ -25,8 +26,10 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: peer-pulse, app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $label }} }
+      {{- if eq $component "api" }}
       annotations:
         checksum/configuration: {{ include (print $root.Template.BasePath "/configuration.yaml") $root | sha256sum }}
+      {{- end }}
     spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: false
@@ -50,6 +53,10 @@ spec:
           securityContext:
             {{- include "pulse.security" $root | nindent 12 }}
           ports: [{ name: http, containerPort: {{ $port }} }]
+          # Serve while EndpointSlice removals propagate before graceful shutdown.
+          lifecycle:
+            preStop:
+              exec: { command: [sleep, "5"] }
           {{- if eq $component "api" }}
           envFrom:
             - configMapRef: { name: {{ $name }}-application }
