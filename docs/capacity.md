@@ -17,7 +17,9 @@ The default scenario has 12 publishers and 488 subscribers. One real Chrome part
 
 The generator ramps at 10 connections/second, then holds its clients for 60 seconds after connection setup. The harness checks actual SFU participant/publisher/track/screen counts during that steady period, independently of the CLI's exit code. It requires all 12,200 subscriber tracks: `(12 cameras + 12 microphones + 1 screen) × 488 subscribers`. The CLI's own expected-track denominator excludes the three browser tracks, so the harness calculates the correct total itself. A zero CLI exit code alone cannot pass the test.
 
-The report records the machine, scenario, steady observations, packet loss, errors, and separate SFU/generator CPU, RSS, and file-descriptor samples. CPU 100% means one logical core. Go memory targets are soft GC targets, not container memory limits: the default SFU target is 8GiB and the generator target is 4GiB. The harness also records SFU garbage-collection observations. It stops on a deadline, bounds its raw log, and shuts down its own processes on cancellation.
+The report records the machine, scenario, steady observations, packet loss, errors, and separate SFU/generator CPU, RSS, and file-descriptor samples. CPU 100% means one logical core. Go memory targets are soft GC targets, not container memory limits: the default SFU target is 8GiB and each generator process has a 4GiB target. The harness also records SFU garbage-collection observations. It stops on a deadline, bounds its raw logs, and shuts down its own processes on cancellation. A subscribed track with no received packets fails the measurement, and all track rows must parse successfully.
+
+`--generator-shards 5` distributes connections evenly across five independent CLI processes, retaining the same aggregate ramp. Packet loss is calculated from total dropped and received packets across those processes, rather than averaging their percentages. This isolates single-process generator limits. `--udp-batch-size 32` is an optional diagnostic of the pinned SFU's batching implementation; batching remains disabled by default and has not passed the target scenario.
 
 For a smoke test or to reproduce a different resource target:
 
@@ -37,8 +39,11 @@ Local hardware: Intel Core i7-12850HX, 24 available logical CPUs, approximately 
 | 500 attendees, 12 publishers, one screen, 60 steady seconds, 8GiB SFU target | Failed quality threshold | 12,200/12,200 | 45.864% | Extra memory reduced mean SFU CPU from 1,374.7% to 485.1%; it did not fix reported loss. |
 | 100 attendees, 12 publishers, one screen, 20 steady seconds, 8GiB SFU target | Failed quality threshold | 2,200/2,200 | 3.583% | Fewer connections improved loss, but the threshold still failed. |
 | 500 attendees, 1 publisher, one screen, 20 steady seconds, 8GiB SFU target | Passed this short diagnostic | 1,497/1,497 | 0% | No subscriber errors or steady presence failures. This does not certify the 12-publisher scenario. |
+| 500 attendees, 12 publishers, one screen, 60 steady seconds, 8GiB SFU target, five generator processes | Failed quality threshold | 12,200/12,200 | 42.6584% | Fourteen subscribed tracks delivered no packets. Splitting the generator did not resolve the failure. |
 
 Failed runs are retained as failed results. Their connection and track counts are not usable-capacity claims. The controlled cases distinguish connection scale from simultaneous media fanout, but do not yet establish whether the limiting factor is the SFU, the single-process generator, or their combination on the same host.
+
+[Sanitized measurement records](benchmarks/media-local-2026-12-07.json) contain the completed runs, hardware/resource summaries and hashes of the original private reports. Raw credentials, addresses, SDP and logs are excluded. The interrupted batching diagnostic has no completed report and is excluded from the measurement results.
 
 ## Limits of this measurement
 
