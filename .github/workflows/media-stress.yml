@@ -1,6 +1,13 @@
 name: Media stress measurement
 
 on:
+  push:
+    branches: [feat/61-media-capacity]
+    paths:
+      - .github/workflows/media-stress.yml
+      - scripts/measure-media.mjs
+      - scripts/media-load-generator.mjs
+      - scripts/summarize-media-report.mjs
   workflow_dispatch:
 
 permissions:
