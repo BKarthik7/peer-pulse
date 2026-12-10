@@ -1,0 +1,70 @@
+name: Media stress measurement
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install checksum-verified LiveKit server
+        run: |
+          mkdir -p .local/livekit
+          cd .local/livekit
+          curl --fail --location --retry 3 --output livekit_1.13.11_linux_amd64.tar.gz https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz
+          curl --fail --location --retry 3 --output checksums.txt https://github.com/livekit/livekit/releases/download/v1.13.11/checksums.txt
+          sha256sum --check --ignore-missing checksums.txt
+          tar -xzf livekit_1.13.11_linux_amd64.tar.gz
+      - run: npx playwright install --with-deps chrome
+      - run: npm run capacity:tools
+      - name: Measure 100 attendees and 12 publishers
+        env:
+          LIVEKIT_SERVER_BIN: ${{ github.workspace }}/.local/livekit/livekit-server
+        run: |
+          set +e
+          npm run capacity:media -- --attendees 100 --publishers 12 --seconds 20 --sfu-memory 4GiB > .local/media-100.log 2>&1
+          measurement_exit=$?
+          set -e
+          python3 - <<'PY'
+          from pathlib import Path
+          paths = sorted(Path('.local/capacity').glob('*/report.json'))
+          assert len(paths) == 1, '100-attendee measurement must produce one report'
+          Path('.local/media-100-report-path').write_text(str(paths[0]))
+          PY
+          node scripts/summarize-media-report.mjs "$(cat .local/media-100-report-path)" .local/media-100-summary.json
+          echo "100-attendee measurement exit: $measurement_exit (quality failures are recorded as results)"
+      - name: Measure 500 attendees and 12 publishers
+        env:
+          LIVEKIT_SERVER_BIN: ${{ github.workspace }}/.local/livekit/livekit-server
+        run: |
+          set +e
+          npm run capacity:media -- --attendees 500 --publishers 12 --seconds 60 --sfu-memory 4GiB > .local/media-500.log 2>&1
+          measurement_exit=$?
+          set -e
+          python3 - <<'PY'
+          from pathlib import Path
+          paths = sorted(Path('.local/capacity').glob('*/report.json'))
+          assert len(paths) == 2, '500-attendee measurement must produce its own report'
+          Path('.local/media-500-report-path').write_text(str(paths[-1]))
+          PY
+          node scripts/summarize-media-report.mjs "$(cat .local/media-500-report-path)" .local/media-500-summary.json
+          echo "500-attendee measurement exit: $measurement_exit (quality failures are recorded as results)"
+      - name: Upload sanitized measurements
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: media-stress-summary
+          path: |
+            .local/media-100-summary.json
+            .local/media-500-summary.json
+          if-no-files-found: error
+          retention-days: 30
