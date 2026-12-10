@@ -209,6 +209,31 @@ try {
     const video = document.querySelector('video[aria-label="Shared presentation screen"]');
     return video && video.videoWidth > 0 && video.readyState >= 2;
   });
+  if (process.env.STACK_RECOVERY_CHECK === '1') {
+    assert(process.send && process.connected, 'The controlled restart requires a parent IPC channel');
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { process.off('message', complete); reject(new Error('Controlled service restart did not finish within 120 seconds')); }, 120_000);
+      function complete(message) {
+        if (message?.type !== 'recovery-complete') return;
+        clearTimeout(timer);
+        process.off('message', complete);
+        resolve();
+      }
+      process.on('message', complete);
+      process.send({ type: 'screen-ready' });
+    });
+    for (const page of [teacher, peer]) {
+      await expect(page.getByText('Live updates: connected', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Media: connected', { exact: true })).toBeVisible({ timeout: 30_000 });
+    }
+    const before = await peer.locator('video[aria-label="Shared presentation screen"]').evaluate(video => video.currentTime);
+    await peer.waitForFunction(time => {
+      const video = document.querySelector('video[aria-label="Shared presentation screen"]');
+      return video && video.videoWidth > 0 && video.readyState >= 2 && video.currentTime > time + 1;
+    }, before, { timeout: 30_000 });
+    assert.equal(await teacher.evaluate(() => window.screenCaptures.length), 1, 'Recovery must retain the original user-approved screen capture');
+    console.log('Active screen playback recovered after controlled API and gateway restarts.');
+  }
   if (process.env.STACK_MEDIA_RELAY === '1') {
     for (const page of [teacher, peer]) {
       await expect(async () => {
