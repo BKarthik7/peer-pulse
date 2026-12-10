@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { configureKubernetes } from './kubernetes-config.mjs';
+import { waitPublicReady } from './public-readiness.mjs';
 
 export const infrastructure = Object.freeze({
   node: 'kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed',
@@ -257,6 +258,8 @@ export async function clusterUp({ cluster = 'peer-pulse', skipBuild = false, ...
     `gateway/${settings.prefix}`,
     '--timeout=120s',
   ]);
+  const statuses = await waitPublicReady(settings.publicUrl, await readFile('.local/kubernetes/ca.crt'));
+  console.log(`Public HTTPS startup gate passed: ${JSON.stringify(statuses)}`);
   console.log(
     `PeerPulse is deployed at ${settings.publicUrl}. Local CA: .local/kubernetes/ca.crt. Credentials remain in .local/stack/accounts.txt.`,
   );
