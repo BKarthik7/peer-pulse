@@ -11,6 +11,7 @@ import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } fr
 import { freePort, startLiveKit } from '../tests/livekit-server.ts';
 import { MediaLoadGenerator } from './media-load-generator.mjs';
 import { capacityHost, processSampler } from './capacity-metrics.mjs';
+import { parseMediaTransportMetrics } from './media-transport-metrics.mjs';
 
 const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' } } });
 const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
@@ -55,8 +56,15 @@ try {
   await new Promise(accept => server.listen(0, '127.0.0.1', accept));
   const httpPort = server.address().port;
   const port = await freePort();
+  const metricsPort = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
+  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, prometheusPort: metricsPort, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
+  const scrape = async () => {
+    const response = await fetch(`http://127.0.0.1:${metricsPort}/metrics`, { signal: AbortSignal.timeout(2000) });
+    if (!response.ok) throw new Error('SFU transport metrics endpoint unavailable');
+    return parseMediaTransportMetrics(await response.text());
+  };
+  report.sfuTransport = { before: await scrape(), after: null, scrapeErrors: 0 };
   const rooms = new RoomServiceClient(url, apiKey, apiSecret, { requestTimeout: 5, failover: false });
   const room = `capacity_${randomUUID()}`;
   await rooms.createRoom({ name: room, maxParticipants: attendees });
@@ -104,6 +112,9 @@ try {
       const processes = (await Promise.all(generators.map(generator => generator.pid ? sampleProcess(generator.pid) : null))).filter(Boolean);
       const generator = processes.length ? { cpuPercent: processes.reduce((sum, process) => sum + (process.cpuPercent ?? 0), 0), rssBytes: processes.reduce((sum, process) => sum + process.rssBytes, 0), fileDescriptors: processes.reduce((sum, process) => sum + process.fileDescriptors, 0) } : null;
       const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator };
+      if (report.samples.length % 5 === 0) {
+        try { report.sfuTransport.after = await scrape(); } catch { report.sfuTransport.scrapeErrors++; }
+      }
       peakParticipants = Math.max(peakParticipants, active.length);
       if (steadyAt && Date.now() - steadyAt > 2000 && Date.now() - steadyAt < (seconds - 2) * 1000) {
         steadySamples++;
@@ -118,6 +129,7 @@ try {
   clearTimeout(deadline);
   finished = true;
   await monitor;
+  report.sfuTransport.after = await scrape();
   const results = await Promise.all(generators.map(generator => generator.finish()));
   const summaries = results.map(result => result.summary);
   const complete = summaries.every(Boolean);

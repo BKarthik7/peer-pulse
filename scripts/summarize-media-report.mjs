@@ -19,6 +19,7 @@ const summary = {
   tools: report.tools,
   resourceTargets: report.resourceTargets,
   sfuGc: report.sfuGc,
+  sfuTransport: report.sfuTransport,
   resources: { sfuPeakCpuPercent: peak('sfu'), sfuPeakRssBytes: memory('sfu'), generatorPeakCpuPercent: peak('generator'), generatorPeakRssBytes: memory('generator') },
   result: report.result && {
     exit: report.result.exit,
