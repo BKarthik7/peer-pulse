@@ -1,0 +1,619 @@
+{
+  "version": 1,
+  "productionCapacityCertified": false,
+  "notes": [
+    "Synthetic native loopback media with administrative grants; all components share one host.",
+    "Failed runs remain failures. Reported loss uses the pinned generator sample builder.",
+    "The interrupted UDP batching diagnostic is excluded because it has no completed report."
+  ],
+  "runs": [
+    {
+      "startedAt": "2026-12-07T21:38:26.262Z",
+      "finishedAt": "2026-12-07T21:38:43.233Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 27263012864,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 20,
+        "publishers": 3,
+        "subscribers": 17,
+        "cameraTracks": 3,
+        "microphoneTracks": 3,
+        "screenTracks": 1,
+        "steadySeconds": 10,
+        "rampPerSecond": 10,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": true,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 20,
+        "steadySamples": 6,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 119,
+        "expectedReceivedTracks": 119,
+        "generatorExpectedTracks": 68,
+        "aggregateBitrate": "16.7mbps (981.2kbps avg)",
+        "droppedPackets": 0,
+        "packetLossPercent": 0,
+        "subscriberErrors": 0
+      },
+      "sourceReportSha256": "c0089c6c6790930b3b0ea15f732b012fb154f7ec3be7e529aa234a4121eb69d0",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 84,
+          "meanCpuPercent": 44.9,
+          "peakRssBytes": 150044672,
+          "peakFileDescriptors": 70
+        },
+        "generator": {
+          "peakCpuPercent": 95.4,
+          "meanCpuPercent": 72.4,
+          "peakRssBytes": 166891520,
+          "peakFileDescriptors": 366
+        }
+      }
+    },
+    {
+      "startedAt": "2026-12-07T21:50:29.721Z",
+      "finishedAt": "2026-12-07T21:52:28.242Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 27166609408,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 500,
+        "publishers": 12,
+        "subscribers": 488,
+        "cameraTracks": 12,
+        "microphoneTracks": 12,
+        "screenTracks": 1,
+        "steadySeconds": 60,
+        "rampPerSecond": 10,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": false,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 500,
+        "steadySamples": 51,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 12200,
+        "expectedReceivedTracks": 12200,
+        "generatorExpectedTracks": 10736,
+        "aggregateBitrate": "42.6mbps (87.3kbps avg)",
+        "droppedPackets": 1182940,
+        "packetLossPercent": 39.591,
+        "subscriberErrors": 0
+      },
+      "sourceReportSha256": "368eed05cca04085f45dae84b56ec3b8918ac12adab9448f77447260745f95c3",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 1900.8,
+          "meanCpuPercent": 1374.7,
+          "peakRssBytes": 2635862016,
+          "peakFileDescriptors": 1510
+        },
+        "generator": {
+          "peakCpuPercent": 608.6,
+          "meanCpuPercent": 338.1,
+          "peakRssBytes": 3613028352,
+          "peakFileDescriptors": 9486
+        }
+      }
+    },
+    {
+      "startedAt": "2026-12-07T21:55:17.265Z",
+      "finishedAt": "2026-12-07T21:57:16.236Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 27015106560,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 500,
+        "publishers": 12,
+        "subscribers": 488,
+        "cameraTracks": 12,
+        "microphoneTracks": 12,
+        "screenTracks": 1,
+        "steadySeconds": 60,
+        "rampPerSecond": 10,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": false,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 500,
+        "steadySamples": 53,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 12200,
+        "expectedReceivedTracks": 12200,
+        "generatorExpectedTracks": 10736,
+        "aggregateBitrate": "42.7mbps (87.5kbps avg)",
+        "droppedPackets": 1461236,
+        "packetLossPercent": 45.864,
+        "subscriberErrors": 0
+      },
+      "resourceTargets": {
+        "sfuGoMemory": "8GiB",
+        "generatorGoMemory": "4GiB",
+        "goProcessors": 24
+      },
+      "sfuGc": {
+        "collections": 28,
+        "cumulativeCpuPercent": 0,
+        "peakLiveHeapMiB": 2264,
+        "lastHeapGoalMiB": 3769
+      },
+      "sourceReportSha256": "1cfb340b7204b2a3fbc010f0f6b21ed058ec0de6eb8a8a1b45f126b07b6c5570",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 1369.7,
+          "meanCpuPercent": 485.1,
+          "peakRssBytes": 5316063232,
+          "peakFileDescriptors": 1509
+        },
+        "generator": {
+          "peakCpuPercent": 799.9,
+          "meanCpuPercent": 493.2,
+          "peakRssBytes": 3736764416,
+          "peakFileDescriptors": 9486
+        }
+      }
+    },
+    {
+      "startedAt": "2026-12-07T22:00:12.160Z",
+      "finishedAt": "2026-12-07T22:00:47.623Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 27742384128,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 100,
+        "publishers": 12,
+        "subscribers": 88,
+        "cameraTracks": 12,
+        "microphoneTracks": 12,
+        "screenTracks": 1,
+        "steadySeconds": 20,
+        "rampPerSecond": 10,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": false,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 100,
+        "steadySamples": 16,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 2200,
+        "expectedReceivedTracks": 2200,
+        "generatorExpectedTracks": 1936,
+        "aggregateBitrate": "118.5mbps (1.3mbps avg)",
+        "droppedPackets": 35491,
+        "packetLossPercent": 3.583,
+        "subscriberErrors": 0
+      },
+      "resourceTargets": {
+        "sfuGoMemory": "8GiB",
+        "generatorGoMemory": "4GiB",
+        "goProcessors": 24
+      },
+      "sfuGc": {
+        "collections": 23,
+        "cumulativeCpuPercent": 0,
+        "peakLiveHeapMiB": 388,
+        "lastHeapGoalMiB": 780
+      },
+      "sourceReportSha256": "3e5181e4a9cb82a4f90f208a91743fa1a25353272586d7311c5ef898429ae7bd",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 482.3,
+          "meanCpuPercent": 291.4,
+          "peakRssBytes": 775057408,
+          "peakFileDescriptors": 309
+        },
+        "generator": {
+          "peakCpuPercent": 438.2,
+          "meanCpuPercent": 327.6,
+          "peakRssBytes": 978157568,
+          "peakFileDescriptors": 1886
+        }
+      }
+    },
+    {
+      "startedAt": "2026-12-07T22:01:35.501Z",
+      "finishedAt": "2026-12-07T22:02:51.369Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 27673583616,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 500,
+        "publishers": 1,
+        "subscribers": 499,
+        "cameraTracks": 1,
+        "microphoneTracks": 1,
+        "screenTracks": 1,
+        "steadySeconds": 20,
+        "rampPerSecond": 10,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": true,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 500,
+        "steadySamples": 15,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 1497,
+        "expectedReceivedTracks": 1497,
+        "generatorExpectedTracks": 0,
+        "aggregateBitrate": "73.1mbps (146.5kbps avg)",
+        "droppedPackets": 0,
+        "packetLossPercent": 0,
+        "subscriberErrors": 0
+      },
+      "resourceTargets": {
+        "sfuGoMemory": "8GiB",
+        "generatorGoMemory": "4GiB",
+        "goProcessors": 24
+      },
+      "sfuGc": {
+        "collections": 25,
+        "cumulativeCpuPercent": 0,
+        "peakLiveHeapMiB": 710,
+        "lastHeapGoalMiB": 1166
+      },
+      "sourceReportSha256": "5ed7e9485ece275f358f2799817be025290feb8a792d942729720267a3bdad68",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 418.7,
+          "meanCpuPercent": 235.2,
+          "peakRssBytes": 1294643200,
+          "peakFileDescriptors": 1509
+        },
+        "generator": {
+          "peakCpuPercent": 512.1,
+          "meanCpuPercent": 283.6,
+          "peakRssBytes": 2013167616,
+          "peakFileDescriptors": 9486
+        }
+      }
+    },
+    {
+      "startedAt": "2026-12-07T22:08:54.435Z",
+      "finishedAt": "2026-12-07T22:09:10.928Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 27955871744,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 20,
+        "publishers": 3,
+        "subscribers": 17,
+        "cameraTracks": 3,
+        "microphoneTracks": 3,
+        "screenTracks": 1,
+        "steadySeconds": 10,
+        "rampPerSecond": 10,
+        "generatorShards": 2,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": true,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 20,
+        "steadySamples": 6,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 119,
+        "expectedReceivedTracks": 119,
+        "generatorExpectedTracks": 32,
+        "aggregateBitrate": "7.8mbps (972.0kbps avg) + 8.8mbps (972.7kbps avg)",
+        "receivedPackets": 51729,
+        "droppedPackets": 0,
+        "packetLossPercent": 0,
+        "subscriberErrors": 0,
+        "emptyTracks": 0,
+        "parsedTrackRows": 119,
+        "generatorResults": [
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 56,
+              "expected": 32,
+              "bitrate": "7.8mbps (972.0kbps avg)",
+              "dropped": 0,
+              "lossPercent": 0,
+              "errors": 0
+            },
+            "packets": 24275,
+            "trackRows": 56,
+            "emptyTracks": 0
+          },
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 63,
+              "expected": 0,
+              "bitrate": "8.8mbps (972.7kbps avg)",
+              "dropped": 0,
+              "lossPercent": 0,
+              "errors": 0
+            },
+            "packets": 27454,
+            "trackRows": 63,
+            "emptyTracks": 0
+          }
+        ]
+      },
+      "resourceTargets": {
+        "sfuGoMemory": "8GiB",
+        "generatorGoMemory": "4GiB",
+        "goSfuProcessors": 24,
+        "goProcessorsPerGenerator": 12
+      },
+      "sfuGc": {
+        "collections": 15,
+        "cumulativeCpuPercent": 0,
+        "peakLiveHeapMiB": 53,
+        "lastHeapGoalMiB": 85
+      },
+      "sourceReportSha256": "dd5d08097ba1dd6ad611f94d955ae2156f9f10d11ac91c187474607e73b92e33",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 76.9,
+          "meanCpuPercent": 43.9,
+          "peakRssBytes": 148078592,
+          "peakFileDescriptors": 70
+        },
+        "generator": {
+          "peakCpuPercent": 101.6,
+          "meanCpuPercent": 67.5,
+          "peakRssBytes": 243523584,
+          "peakFileDescriptors": 371
+        }
+      }
+    },
+    {
+      "startedAt": "2026-12-07T22:09:40.408Z",
+      "finishedAt": "2026-12-07T22:11:36.368Z",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "visibleCpus": 24,
+        "availableCpus": 24,
+        "totalMemoryBytes": 33316175872,
+        "freeMemoryBytes": 28078190592,
+        "node": "v24.23.0",
+        "sameHostGenerator": true
+      },
+      "scenario": {
+        "attendees": 500,
+        "publishers": 12,
+        "subscribers": 488,
+        "cameraTracks": 12,
+        "microphoneTracks": 12,
+        "screenTracks": 1,
+        "steadySeconds": 60,
+        "rampPerSecond": 10,
+        "generatorShards": 5,
+        "cameraLayout": "4x4",
+        "videoCodec": "h264",
+        "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+      },
+      "tools": {
+        "livekit": "1.13.11",
+        "cli": "2.20.2"
+      },
+      "passed": false,
+      "result": {
+        "exit": 0,
+        "peakParticipants": 500,
+        "steadySamples": 54,
+        "steadyFailures": 0,
+        "inventoryErrors": 0,
+        "receivedTracks": 12200,
+        "expectedReceivedTracks": 12200,
+        "generatorExpectedTracks": 1958,
+        "aggregateBitrate": "5.4mbps (60.2kbps avg) + 8.0mbps (80.2kbps avg) + 8.0mbps (80.1kbps avg) + 8.0mbps (80.3kbps avg) + 8.0mbps (80.9kbps avg)",
+        "receivedPackets": 1699379,
+        "droppedPackets": 1264226,
+        "packetLossPercent": 42.65838396142536,
+        "subscriberErrors": 0,
+        "emptyTracks": 14,
+        "parsedTrackRows": 12200,
+        "generatorResults": [
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 2225,
+              "expected": 1958,
+              "bitrate": "5.4mbps (60.2kbps avg)",
+              "dropped": 226415,
+              "lossPercent": 46.767,
+              "errors": 0
+            },
+            "packets": 257721,
+            "trackRows": 2225,
+            "emptyTracks": 2
+          },
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 2500,
+              "expected": 0,
+              "bitrate": "8.0mbps (80.2kbps avg)",
+              "dropped": 260746,
+              "lossPercent": 41.929,
+              "errors": 0
+            },
+            "packets": 361134,
+            "trackRows": 2500,
+            "emptyTracks": 2
+          },
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 2500,
+              "expected": 0,
+              "bitrate": "8.0mbps (80.1kbps avg)",
+              "dropped": 257578,
+              "lossPercent": 41.644,
+              "errors": 0
+            },
+            "packets": 360940,
+            "trackRows": 2500,
+            "emptyTracks": 1
+          },
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 2500,
+              "expected": 0,
+              "bitrate": "8.0mbps (80.3kbps avg)",
+              "dropped": 261028,
+              "lossPercent": 41.991,
+              "errors": 0
+            },
+            "packets": 360603,
+            "trackRows": 2500,
+            "emptyTracks": 5
+          },
+          {
+            "exit": 0,
+            "loggingFailed": false,
+            "summary": {
+              "tracks": 2475,
+              "expected": 0,
+              "bitrate": "8.0mbps (80.9kbps avg)",
+              "dropped": 258459,
+              "lossPercent": 41.86,
+              "errors": 0
+            },
+            "packets": 358981,
+            "trackRows": 2475,
+            "emptyTracks": 4
+          }
+        ]
+      },
+      "resourceTargets": {
+        "sfuGoMemory": "8GiB",
+        "generatorGoMemory": "4GiB",
+        "goSfuProcessors": 24,
+        "goProcessorsPerGenerator": 4
+      },
+      "sfuGc": {
+        "collections": 37,
+        "cumulativeCpuPercent": 0,
+        "peakLiveHeapMiB": 2261,
+        "lastHeapGoalMiB": 4571
+      },
+      "sourceReportSha256": "011a56da8cd0b4e18f696f1b4510ce4dccda169762be0fa938b03cabbb1c3268",
+      "resourceSummary": {
+        "sfu": {
+          "peakCpuPercent": 808.5,
+          "meanCpuPercent": 465.7,
+          "peakRssBytes": 5174845440,
+          "peakFileDescriptors": 1509
+        },
+        "generator": {
+          "peakCpuPercent": 729.8,
+          "meanCpuPercent": 571.0,
+          "peakRssBytes": 3977621504,
+          "peakFileDescriptors": 9506
+        }
+      }
+    }
+  ]
+}

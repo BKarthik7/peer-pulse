@@ -19,7 +19,9 @@ A fresh implementation of a platform for team presentations and peer evaluation.
 
 The implementation follows the [architecture and delivery decisions](docs/architecture.md).
 
-The target self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main. The full ELK integration remains in the observability milestone.
+The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main. The optional full ELK stack includes correlated logs/traces, protected replica metrics and a read-only operator dashboard; see [observability](docs/observability.md).
+
+This is a personal-project evaluation baseline. The [capacity report](docs/capacity.md) records a passing 500-client authenticated control-plane scenario and a failing 500-attendee/12-publisher media quality scenario. The configured 500-connection cap is not a production capacity guarantee. Follow the [Kubernetes and recovery guide](docs/kubernetes.md) for deployment, backups, restart behavior and single-primary limits.
 
 ## Run the workspace
 

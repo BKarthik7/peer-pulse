@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { chromium } from '@playwright/test';
+import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
+import { freePort, startLiveKit } from '../tests/livekit-server.ts';
+import { MediaLoadGenerator } from './media-load-generator.mjs';
+import { capacityHost, processSampler } from './capacity-metrics.mjs';
+
+const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' } } });
+const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
+assert([attendees, publishers, seconds, ramp, shards].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
+assert(publishers >= 1 && publishers <= 12 && attendees > publishers && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
+assert(seconds >= 10 && seconds <= 300 && ramp >= 1 && ramp <= 10, 'Use 10–300 steady seconds and 1–10 joins per second');
+assert(['2GiB', '4GiB', '8GiB'].includes(values['sfu-memory']), 'Use an explicit 2GiB, 4GiB or 8GiB SFU Go memory target');
+assert(shards >= 1 && shards <= 5 && shards < attendees, 'Use 1–5 generator processes');
+assert([0, 16, 32, 64].includes(batchSize), 'Use disabled batching or an explicit batch of 16, 32 or 64 datagrams');
+const cli = resolve('.local/bin/lk');
+assert.equal(execFileSync(cli, ['--version'], { encoding: 'utf8' }).trim(), 'lk version 2.20.2', 'Install the checksum-verified LiveKit CLI 2.20.2');
+assert.equal(execFileSync(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['--version'], { encoding: 'utf8' }).trim(), 'livekit-server version 1.13.11', 'Use the pinned LiveKit 1.13.11 server for reproducible measurements');
+const directory = resolve('.local/capacity', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
+await mkdir(directory, { recursive: true, mode: 0o700 });
+await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
+const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const sampleProcess = processSampler();
+report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
+report.sfuGc = { collections: 0, cumulativeCpuPercent: null, peakLiveHeapMiB: 0, lastHeapGoalMiB: null };
+let gcTail = '';
+let sfuDiagnostics = '';
+const observeGc = chunk => {
+  sfuDiagnostics = (sfuDiagnostics + chunk).slice(-64000);
+  gcTail = (gcTail + chunk).slice(-8000);
+  const lines = gcTail.split('\n'); gcTail = lines.pop();
+  for (const line of lines) {
+    const match = line.match(/^gc (\d+) @[\d.]+s (\d+)%: .*?, \d+->\d+->(\d+) M(?:i)?B, (\d+) M(?:i)?B goal/);
+    if (match) { report.sfuGc.collections = Number(match[1]); report.sfuGc.cumulativeCpuPercent = Number(match[2]); report.sfuGc.peakLiveHeapMiB = Math.max(report.sfuGc.peakLiveHeapMiB, Number(match[3])); report.sfuGc.lastHeapGoalMiB = Number(match[4]); }
+  }
+};
+const apiKey = `capacity-${randomUUID()}`, apiSecret = randomBytes(40).toString('base64url');
+const server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<!doctype html><title>Local capacity fixture</title>'); });
+let native, browser, closed, monitor;
+const generators = [];
+let finished = false, steadyAt;
+let cancelled = false, deadline;
+const cancel = () => { cancelled = true; generators.forEach(generator => generator.stop()); };
+process.once('SIGINT', cancel);
+process.once('SIGTERM', cancel);
+let inventoryErrors = 0, steadyFailures = 0, steadySamples = 0, peakParticipants = 0;
+try {
+  await new Promise(accept => server.listen(0, '127.0.0.1', accept));
+  const httpPort = server.address().port;
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
+  const rooms = new RoomServiceClient(url, apiKey, apiSecret, { requestTimeout: 5, failover: false });
+  const room = `capacity_${randomUUID()}`;
+  await rooms.createRoom({ name: room, maxParticipants: attendees });
+  const token = new AccessToken(apiKey, apiSecret, { identity: 'capacity-screen', ttl: '1h' });
+  token.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: false, canPublishData: false, canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${httpPort}`);
+  await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+  await page.evaluate(async ({ url, token }) => {
+    const sdk = window.LivekitClient;
+    const room = new sdk.Room();
+    window.capacityRoom = room;
+    await room.connect(url, token, { autoSubscribe: false });
+    for (const track of await sdk.createLocalTracks({ audio: true, video: { resolution: { width: 640, height: 360, frameRate: 15 } } })) await room.localParticipant.publishTrack(track, { videoCodec: 'h264' });
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280; canvas.height = 720;
+    const context = canvas.getContext('2d');
+    setInterval(() => {
+      context.fillStyle = '#162033'; context.fillRect(0, 0, 1280, 720);
+      context.fillStyle = '#ffffff'; context.font = '32px sans-serif';
+      context.fillText(`PeerPulse synthetic screen ${Date.now()}`, 40, 70);
+      context.fillStyle = '#35b9a5'; context.fillRect((Date.now() / 10) % 1100, 160, 160, 400);
+    }, 100);
+    const track = new sdk.LocalVideoTrack(canvas.captureStream(10).getVideoTracks()[0]);
+    await room.localParticipant.publishTrack(track, { source: sdk.Track.Source.ScreenShare, videoCodec: 'h264', simulcast: false, videoEncoding: { maxBitrate: 2_000_000, maxFramerate: 10 } });
+  }, { url: url.replace('http:', 'ws:'), token: await token.toJwt() });
+  assert(!cancelled, 'Capacity measurement cancelled');
+  let remaining = attendees - 1, remainingPublishers = publishers - 1;
+  for (let index = 0; index < shards; index++) {
+    const connections = Math.ceil(remaining / (shards - index));
+    const videoPublishers = Math.min(remainingPublishers, connections);
+    generators.push(new MediaLoadGenerator({ cli, directory, index, url, room, publishers: videoPublishers, subscribers: connections - videoPublishers, seconds, ramp: ramp / shards, processors: report.resourceTargets.goProcessorsPerGenerator, apiKey, apiSecret }));
+    remaining -= connections; remainingPublishers -= videoPublishers;
+  }
+  closed = Promise.all(generators.map(generator => generator.exit));
+  deadline = setTimeout(() => generators.forEach(generator => generator.stop()), (Math.ceil(attendees / ramp) + seconds + 90) * 1000);
+  monitor = (async () => {
+    while (!finished) {
+      let participants = [];
+      try { participants = await rooms.listParticipants(room); } catch { inventoryErrors++; }
+      const active = participants.filter(participant => participant.state === ParticipantInfo_State.ACTIVE);
+      const tracks = active.flatMap(participant => participant.tracks);
+      if (!steadyAt && generators.every(generator => generator.readyAt)) steadyAt = Math.max(...generators.map(generator => generator.readyAt));
+      const processes = (await Promise.all(generators.map(generator => generator.pid ? sampleProcess(generator.pid) : null))).filter(Boolean);
+      const generator = processes.length ? { cpuPercent: processes.reduce((sum, process) => sum + (process.cpuPercent ?? 0), 0), rssBytes: processes.reduce((sum, process) => sum + process.rssBytes, 0), fileDescriptors: processes.reduce((sum, process) => sum + process.fileDescriptors, 0) } : null;
+      const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator };
+      peakParticipants = Math.max(peakParticipants, active.length);
+      if (steadyAt && Date.now() - steadyAt > 2000 && Date.now() - steadyAt < (seconds - 2) * 1000) {
+        steadySamples++;
+        if (observation.participants !== attendees || observation.publishers !== publishers || observation.tracks !== publishers * 2 + 1 || observation.screens !== 1) steadyFailures++;
+      }
+      if (report.samples.length < 1800) report.samples.push(observation);
+      if (report.samples.length % 10 === 0) console.log(JSON.stringify({ phase: steadyAt ? 'steady' : 'ramp', participants: observation.participants, publishers: observation.publishers, tracks: observation.tracks }));
+      await delay(1000);
+    }
+  })();
+  const exits = await closed;
+  clearTimeout(deadline);
+  finished = true;
+  await monitor;
+  const results = await Promise.all(generators.map(generator => generator.finish()));
+  const summaries = results.map(result => result.summary);
+  const complete = summaries.every(Boolean);
+  const packets = results.reduce((sum, result) => sum + result.packets, 0);
+  const dropped = complete ? summaries.reduce((sum, summary) => sum + summary.dropped, 0) : null;
+  const rows = results.reduce((sum, result) => sum + result.trackRows, 0);
+  report.result = { exit: exits.every(exit => exit === 0) ? 0 : (exits.find(exit => exit !== 0) ?? -1), peakParticipants, steadySamples, steadyFailures, inventoryErrors,
+    receivedTracks: complete ? summaries.reduce((sum, summary) => sum + summary.tracks, 0) : null,
+    expectedReceivedTracks: (publishers * 2 + 1) * (attendees - publishers),
+    generatorExpectedTracks: complete ? summaries.reduce((sum, summary) => sum + summary.expected, 0) : null,
+    aggregateBitrate: complete ? summaries.map(summary => summary.bitrate).join(' + ') : null,
+    receivedPackets: packets, droppedPackets: dropped,
+    packetLossPercent: complete && packets + dropped > 0 ? dropped / (packets + dropped) * 100 : null,
+    subscriberErrors: complete ? summaries.reduce((sum, summary) => sum + summary.errors, 0) : null,
+    emptyTracks: results.reduce((sum, result) => sum + result.emptyTracks, 0), parsedTrackRows: rows, generatorResults: results,
+  };
+  report.passed = !cancelled && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
+} catch (error) {
+  await writeFile(resolve(directory, 'failure.log'), String(error?.stack ?? error).slice(0, 16000), { mode: 0o600 });
+  report.failure = 'Benchmark setup or measurement failed; inspect private artifacts without publishing credentials or candidate addresses.';
+} finally {
+  finished = true;
+  clearTimeout(deadline);
+  generators.forEach(generator => generator.stop());
+  await closed;
+  await monitor;
+  await Promise.allSettled(generators.map(generator => generator.finish()));
+  await Promise.allSettled([browser?.close(), native?.close(), new Promise(accept => server.close(accept))]);
+  process.removeListener('SIGINT', cancel);
+  process.removeListener('SIGTERM', cancel);
+  report.cancelled = cancelled;
+  report.finishedAt = new Date().toISOString();
+  await writeFile(resolve(directory, 'sfu.log'), sfuDiagnostics, { mode: 0o600 });
+  await writeFile(resolve(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+}
+console.log(JSON.stringify({ passed: report.passed, result: report.result, report: resolve(directory, 'report.json') }, null, 2));
+if (!report.passed) process.exitCode = 1;

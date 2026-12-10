@@ -229,6 +229,27 @@ it('renews an active publishing lease and stops capture when renewal fails', asy
   await viewer.waitForFunction(() => document.querySelector<HTMLVideoElement>('#screen')!.srcObject === null);
 }, 30_000);
 
+it('requires a fresh capture gesture after a network outage prevents lease renewal', async () => {
+  const source = await join('teacher', 0);
+  const viewer = await join('viewer', 1);
+  await source.click('#share');
+  await waitState(source, 'sharing');
+  await color(viewer, 'red');
+  await source.route('**/media/*/heartbeat', route => route.abort('connectionfailed'));
+  await waitState(source, 'error');
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(1);
+  expect(await source.evaluate(() => (window as any).captures.every((stream: MediaStream) => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true);
+  await viewer.waitForFunction(() => document.querySelector<HTMLVideoElement>('#screen')!.srcObject === null);
+  await source.unroute('**/media/*/heartbeat');
+  await source.waitForTimeout(500);
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(1);
+  await source.click('#share');
+  await waitState(source, 'sharing');
+  expect(await source.evaluate(() => (window as any).captures.length)).toBe(2);
+  await source.evaluate(() => { document.body.style.background = 'rgb(30,50,220)'; });
+  await color(viewer, 'blue');
+}, 30_000);
+
 it('renders an existing screen for a late join and refreshes without automatically recapturing', async () => {
   const source = await join('teacher', 0);
   await source.click('#share');

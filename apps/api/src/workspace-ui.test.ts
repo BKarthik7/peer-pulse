@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, inject, it, vi } from 'vitest';
-import { chromium, expect as browserExpect, type Browser, type Page } from '@playwright/test';
+import { chromium, firefox, webkit, expect as browserExpect, type Browser, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -20,6 +20,9 @@ let timer: ReturnType<typeof setInterval>;
 const browsers: Browser[] = [];
 const pages: Page[] = [];
 const errors: string[] = [];
+const browserEngine = process.env.WORKSPACE_BROWSER ?? 'chromium';
+if (!['chromium', 'firefox', 'webkit'].includes(browserEngine)) throw new Error('Unsupported workspace test browser');
+const browserType = browserEngine === 'firefox' ? firefox : browserEngine === 'webkit' ? webkit : chromium;
 
 beforeAll(async () => {
   const webPort = await freePort();
@@ -69,7 +72,7 @@ beforeAll(async () => {
   await vite.listen();
   for (let index = 0; index < 2; index++)
     browsers.push(
-      await chromium.launch({
+      await browserType.launch(browserEngine === 'chromium' ? {
         channel: 'chrome',
         headless: true,
         args: [
@@ -78,7 +81,7 @@ beforeAll(async () => {
           '--enable-usermedia-screen-capturing',
           '--use-fake-device-for-media-stream',
         ],
-      }),
+      } : browserEngine === 'firefox' ? { headless: true, firefoxUserPrefs: { 'media.peerconnection.ice.loopback': true, 'media.peerconnection.ice.obfuscate_host_addresses': false } } : { headless: true }),
     );
   timer = setInterval(() => {
     if (tick) return;
@@ -117,7 +120,7 @@ async function pageFor(user?: keyof EvaluationFixture['users'], browser = 0) {
     viewport: { width: 1440, height: 1000 },
     acceptDownloads: true,
   });
-  await context.grantPermissions(['camera', 'microphone'], { origin: webUrl });
+  if (browserEngine === 'chromium') await context.grantPermissions(['camera', 'microphone'], { origin: webUrl });
   if (user) {
     const service = fixture.apps[0]!.get(LoginSessionService);
     const login = await service.create({
@@ -139,15 +142,15 @@ async function pageFor(user?: keyof EvaluationFixture['users'], browser = 0) {
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
-    const screen = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
-    const devices = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const screen = navigator.mediaDevices?.getDisplayMedia?.bind(navigator.mediaDevices);
+    const devices = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
     Object.assign(window, { capturedScreens: [], capturedDevices: [] });
-    navigator.mediaDevices.getDisplayMedia = async (options) => {
+    if (screen) navigator.mediaDevices.getDisplayMedia = async (options) => {
       const stream = await screen(options);
       (window as any).capturedScreens.push(stream);
       return stream;
     };
-    navigator.mediaDevices.getUserMedia = async (options) => {
+    if (devices) navigator.mediaDevices.getUserMedia = async (options) => {
       const stream = await devices(options);
       (window as any).capturedDevices.push(stream);
       return stream;
@@ -172,7 +175,7 @@ it('finds an institution and routes anonymous users to its sign-in', async () =>
   await page.screenshot({ path: '.local/ui/institution.png', fullPage: true });
 });
 
-it('completes staff setup, separate-browser screen playback, peer evaluation and staff export', async () => {
+it('completes staff setup, presentation, peer evaluation and staff export', async () => {
   const teacher = await pageFor('teacher');
   await teacher.goto(home());
   await teacher.locator('summary').filter({ hasText: 'Create a class' }).click();
@@ -222,23 +225,26 @@ it('completes staff setup, separate-browser screen playback, peer evaluation and
   await browserExpect(peer.getByText('Media: connected', { exact: true })).toBeVisible();
   expect(await peer.getByRole('heading', { name: 'Host controls' }).count()).toBe(0);
   expect(await peer.getByRole('button', { name: 'Share screen', exact: true }).count()).toBe(0);
-  await teacher.getByLabel('Prefer this browser tab').check();
-  await teacher.getByRole('button', { name: 'Share screen', exact: true }).click();
-  await browserExpect(teacher.getByText('Screen share: sharing', { exact: true })).toBeVisible();
-  await peer.waitForFunction(() => {
-    const video = document.querySelector<HTMLVideoElement>(
-      'video[aria-label="Shared presentation screen"]',
+  // Browser-driven desktop capture remains a separate Chromium acceptance path.
+  if (browserEngine === 'chromium') {
+    await teacher.getByLabel('Prefer this browser tab').check();
+    await teacher.getByRole('button', { name: 'Share screen', exact: true }).click();
+    await browserExpect(teacher.getByText('Screen share: sharing', { exact: true })).toBeVisible();
+    await peer.waitForFunction(() => {
+      const video = document.querySelector<HTMLVideoElement>(
+        'video[aria-label="Shared presentation screen"]',
+      );
+      return !!video && video.videoWidth > 0 && video.readyState >= 2;
+    });
+    expect(await peer.evaluate(() => (window as any).capturedScreens.length)).toBe(0);
+    await teacher.screenshot({ path: '.local/ui/live-session.png', fullPage: true });
+    await teacher.getByRole('button', { name: 'Stop screen sharing', exact: true }).click();
+    await teacher.waitForFunction(() =>
+      (window as any).capturedScreens.every((stream: MediaStream) =>
+        stream.getTracks().every((track) => track.readyState === 'ended'),
+      ),
     );
-    return !!video && video.videoWidth > 0 && video.readyState >= 2;
-  });
-  expect(await peer.evaluate(() => (window as any).capturedScreens.length)).toBe(0);
-  await teacher.screenshot({ path: '.local/ui/live-session.png', fullPage: true });
-  await teacher.getByRole('button', { name: 'Stop screen sharing', exact: true }).click();
-  await teacher.waitForFunction(() =>
-    (window as any).capturedScreens.every((stream: MediaStream) =>
-      stream.getTracks().every((track) => track.readyState === 'ended'),
-    ),
-  );
+  }
   await teacher.getByRole('button', { name: 'Open evaluation', exact: true }).click();
   await browserExpect(
     teacher.getByRole('button', { name: 'Complete round', exact: true }),
@@ -254,13 +260,18 @@ it('completes staff setup, separate-browser screen playback, peer evaluation and
   await teacher.getByRole('button', { name: 'Refresh results' }).click();
   await browserExpect(teacher.locator('.metric-grid strong').first()).toHaveText('1 / 1');
   expect(await peer.getByRole('heading', { name: 'Staff results' }).count()).toBe(0);
+  const documentIdentity = await teacher.evaluate(() => { (window as any).exportDocument = crypto.randomUUID(); return (window as any).exportDocument; });
   const download = teacher.waitForEvent('download');
   await teacher.getByRole('link', { name: 'Download CSV' }).click();
   const exported = await download;
   expect(await readFile((await exported.path())!, 'utf8')).toContain('Thoughtful UI feedback');
+  expect(await teacher.evaluate(() => (window as any).exportDocument)).toBe(documentIdentity);
   await teacher.getByRole('button', { name: 'Complete round', exact: true }).click();
   await teacher.getByRole('button', { name: 'Close session', exact: true }).click();
   await browserExpect(teacher.getByText('Session completed', { exact: true })).toBeVisible();
+  await browserExpect(peer.getByText('Session completed', { exact: true })).toBeVisible();
+  const endedSession = new URL(teacher.url()).pathname.split('/').at(-1)!;
+  await vi.waitFor(async () => expect((await fixture.owner.query('SELECT count(*)::int AS count FROM pulse.media_connections WHERE tenant_id=$1 AND session_id=$2 AND connected=true', [fixture.tenantId, endedSession])).rows[0].count).toBe(0), { timeout: 10_000 });
 }, 60_000);
 
 it('publishes explicit camera capture to another browser and stops capture on leaving the stage', async () => {

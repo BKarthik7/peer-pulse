@@ -13,6 +13,8 @@ import { ApiError } from './errors.js';
 import { MediaGatewayController } from './media-gateway.controller.js';
 import { MediaGatewayService } from './media-gateway.service.js';
 import { MediaGatewayRepository } from './media-gateway.repository.js';
+import { MediaInventoryService } from './media-inventory.service.js';
+import { MediaRemovalService } from './media-removal.service.js';
 
 @Controller('api/tenants/:tenantId/sessions/:sessionId/media')
 @UseGuards(TenantAuthGuard, PermissionGuard)
@@ -39,5 +41,5 @@ export class MediaWebhookController {
   }
 }
 
-@Module({ imports: [AuthorizationModule, ProjectModule, MeetingModule, OutboxModule], controllers: [MediaController, MediaWebhookController, MediaGatewayController], providers: [MediaControl, MediaRepository, MediaService, MediaWorker, MediaGatewayService, MediaGatewayRepository], exports: [MediaService, MediaControl, MediaRepository, MediaWorker] })
+@Module({ imports: [AuthorizationModule, ProjectModule, MeetingModule, OutboxModule], controllers: [MediaController, MediaWebhookController, MediaGatewayController], providers: [MediaControl, MediaRepository, MediaService, MediaWorker, MediaGatewayService, MediaGatewayRepository, MediaInventoryService, MediaRemovalService], exports: [MediaService, MediaControl, MediaRepository, MediaWorker] })
 export class MediaModule {}

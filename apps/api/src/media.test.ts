@@ -90,6 +90,19 @@ async function grant(credentials?: Awaited<ReturnType<typeof login>>) {
   return response.json();
 }
 
+async function openMedia(access: { serverUrl: string; token: string }) {
+  const page = await browser.newPage();
+  try {
+    await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+    await page.evaluate(async value => {
+      const room = new (window as any).LivekitClient.Room();
+      (window as any).mediaRoom = room;
+      await room.connect(value.serverUrl, value.token);
+    }, access);
+    return page;
+  } catch (error) { await page.close(); throw error; }
+}
+
 function eventFor(connectionId: string, type = 'participant_joined', override: Record<string, unknown> = {}) {
   return { id: randomUUID(), event: type, createdAt: Math.floor(Date.now() / 1000), room: { name: mediaRoomName(tenantId, sessionId), sid: 'RM_fixture' }, participant: { identity: mediaIdentity(connectionId), sid: 'PA_fixture_' + connectionId }, ...override };
 }
@@ -308,6 +321,140 @@ it('connects a real browser to self-hosted LiveKit, receives its signed join web
     }, { timeout: 10_000 });
   } finally { await page.close(); }
 }, 30_000);
+
+it('removes a revoked live participant after a lost join webhook without disturbing another tenant', async () => {
+  const credentials = await login();
+  const foreignCredentials = await login('peer', otherTenantId);
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  const pages = [await browser.newPage(), await browser.newPage()];
+  try {
+    const access = await grant(credentials);
+    const foreignResponse = await requestAccess(foreignCredentials, randomUUID(), otherTenantId);
+    expect(foreignResponse.status).toBe(201);
+    const foreign = await foreignResponse.json();
+    for (const [index, value] of [access, foreign].entries()) {
+      await pages[index]!.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+      await pages[index]!.evaluate(async value => {
+        const room = new (window as any).LivekitClient.Room();
+        (window as any).mediaRoom = room;
+        await room.connect(value.serverUrl, value.token);
+      }, value);
+    }
+    await vi.waitFor(() => {
+      const joined = dropped.mock.calls.map(([body]) => JSON.parse(body.toString())).filter(event => event.event === 'participant_joined');
+      expect(joined.some(event => event.participant?.identity === access.participantIdentity)).toBe(true);
+      expect(joined.some(event => event.participant?.identity === foreign.participantIdentity)).toBe(true);
+    }, { timeout: 10_000 });
+    await owner.query("UPDATE pulse.media_connections SET issued_at=now()-interval '2 minutes' WHERE id=ANY($1)", [[access.connectionId, foreign.connectionId]]);
+    const records = await owner.query('SELECT connected FROM pulse.media_connections WHERE id=ANY($1)', [[access.connectionId, foreign.connectionId]]);
+    expect(records.rows.every(record => record.connected === false)).toBe(true);
+    await app.get(LoginSessionService).logout(tenantId, credentials.token, credentials.csrfToken, 'http://localhost:5173');
+    await app.get(MediaService).reconcileTenant(tenantId);
+    await vi.waitFor(async () => expect(await pages[0]!.evaluate(() => (window as any).mediaRoom.state)).toBe('disconnected'), { timeout: 10_000 });
+    expect(await pages[1]!.evaluate(() => (window as any).mediaRoom.state)).toBe('connected');
+  } finally {
+    dropped.mockRestore();
+    await Promise.all(pages.map(page => page.close()));
+  }
+}, 30_000);
+
+it('recovers authorized presence after a lost join so staff can request publishing normally', async () => {
+  const credentials = await login('teacher');
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  const access = await grant(credentials);
+  const page = await openMedia(access);
+  try {
+    await app.get(MediaService).reconcileTenant(tenantId);
+    const record = (await owner.query('SELECT connected,participant_sid,room_sid FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0];
+    expect(record.connected).toBe(true);
+    const participant = await app.get(MediaControl).rooms.getParticipant(access.roomName, access.participantIdentity);
+    expect(record.participant_sid).toBe(participant.sid);
+    expect(record.room_sid).toBe((await app.get(MediaControl).rooms.listRooms([access.roomName]))[0]!.sid);
+    await owner.query("UPDATE pulse.meeting_sessions SET status='live' WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]);
+    const stage = await fetch(`${apiUrl}/api/tenants/${tenantId}/sessions/${sessionId}/media/${access.connectionId}/stage`, {
+      method: 'POST', headers: { cookie: credentials.cookie, origin: 'http://localhost:5173', 'x-csrf-token': credentials.csrfToken, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }),
+    });
+    expect(stage.status).toBe(201);
+  } finally {
+    await owner.query('DELETE FROM pulse.stage_slots WHERE tenant_id=$1 AND connection_id=$2', [tenantId, access.connectionId]);
+    await owner.query("UPDATE pulse.meeting_sessions SET status='lobby' WHERE tenant_id=$1 AND id=$2", [tenantId, sessionId]);
+    dropped.mockRestore();
+    await page.close();
+  }
+});
+
+it('clears stale presence after a lost departure webhook', async () => {
+  const access = await grant();
+  const page = await openMedia(access);
+  let dropped: { mockRestore(): void } | undefined;
+  try {
+    await vi.waitFor(async () => expect((await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0].connected).toBe(true));
+    dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+    await page.evaluate(() => (window as any).mediaRoom.disconnect());
+    await vi.waitFor(async () => expect((await app.get(MediaControl).rooms.listParticipants(access.roomName)).some(participant => participant.identity === access.participantIdentity)).toBe(false));
+    await app.get(MediaService).reconcileTenant(tenantId);
+    expect((await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0].connected).toBe(false);
+  } finally { dropped?.mockRestore(); await page.close(); }
+});
+
+it('does not resurrect a participant when a departure webhook overtakes the inventory snapshot', async () => {
+  const access = await grant();
+  const page = await openMedia(access);
+  const rooms = app.get(MediaControl).rooms;
+  const list = rooms.listParticipants.bind(rooms);
+  let intercepted = false;
+  const snapshot = vi.spyOn(rooms, 'listParticipants').mockImplementation(async room => {
+    const participants = await list(room);
+    if (room === access.roomName && !intercepted) {
+      intercepted = true;
+      expect(participants.some(participant => participant.identity === access.participantIdentity)).toBe(true);
+      await page.evaluate(() => (window as any).mediaRoom.disconnect());
+      await vi.waitFor(async () => expect((await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0].connected).toBe(false));
+    }
+    return participants;
+  });
+  try {
+    await vi.waitFor(async () => expect((await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0].connected).toBe(true));
+    await app.get(MediaService).reconcileTenant(tenantId);
+    expect(intercepted).toBe(true);
+    expect((await owner.query('SELECT connected FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId])).rows[0].connected).toBe(false);
+  } finally { snapshot.mockRestore(); await page.close(); }
+});
+
+it('evicts a live SFU participant whose binding is missing after database recovery', async () => {
+  const access = await grant();
+  const page = await openMedia(access);
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  try {
+    await owner.query('DELETE FROM pulse.media_connections WHERE tenant_id=$1 AND id=$2', [tenantId, access.connectionId]);
+    await app.get(MediaService).reconcileTenant(tenantId);
+    await vi.waitFor(async () => expect(await page.evaluate(() => (window as any).mediaRoom.state)).toBe('disconnected'), { timeout: 10_000 });
+  } finally { dropped.mockRestore(); await page.close(); }
+});
+
+it('removes more than one queue batch after an institution is disabled', async () => {
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  const access = [];
+  for (let index = 0; index < 31; index++) access.push(await grant());
+  const page = await browser.newPage();
+  try {
+    await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+    await page.evaluate(async grants => {
+      const rooms = grants.map(() => new (window as any).LivekitClient.Room());
+      (window as any).bulkRooms = rooms;
+      for (let offset = 0; offset < grants.length; offset += 4) await Promise.all(grants.slice(offset, offset + 4).map((grant, index) => rooms[offset + index].connect(grant.serverUrl, grant.token)));
+    }, access);
+    const identities = new Set(access.map(grant => grant.participantIdentity));
+    expect((await app.get(MediaControl).rooms.listParticipants(access[0].roomName)).filter(participant => identities.has(participant.identity))).toHaveLength(31);
+    await owner.query('UPDATE pulse.tenants SET enabled=false WHERE id=$1', [tenantId]);
+    await app.get(MediaService).reconcileTenant(tenantId);
+    expect((await app.get(MediaControl).rooms.listParticipants(access[0].roomName)).filter(participant => identities.has(participant.identity))).toHaveLength(0);
+  } finally {
+    await owner.query('UPDATE pulse.tenants SET enabled=true WHERE id=$1', [tenantId]);
+    dropped.mockRestore();
+    await page.close();
+  }
+}, 60_000);
 
 it('establishes a real browser media transport using only the self-hosted TURN relay', async () => {
   const access = await grant();

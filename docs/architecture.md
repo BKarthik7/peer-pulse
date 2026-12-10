@@ -55,6 +55,10 @@ Each sync checks current login and class access. Five-second revalidation catche
 
 The target is 500 attendees per room. A load harness records achieved capacity and failure rates against specified hardware. LiveKit hosts a room on one media node, so horizontal replicas alone cannot prove this target.
 
+Media reconciliation reads actual tenant-qualified SFU rooms independently of webhooks, rechecks current database authorization and compares captured presence before updating it so a newer webhook wins the race. Durable removal entries use stable keyset pagination. A Nest singleton per pod limits removal concurrency to four and shares simultaneous tenant drains; correctness and retries remain in PostgreSQL rather than process memory. Each pass schedules at most 500 removals within a three-second budget; an in-flight provider call can take its separate three-second timeout. Failed entries remain queued for the next pass without blocking later entries. Other pods may repeat an idempotent removal. The real browser regression disables an institution with 31 connections and requires all of them to leave in one reconciliation.
+
+The [capacity measurements](capacity.md) distinguish authenticated application traffic from synthetic media transport. The local 500-client control-plane scenario passed; the simultaneous 12-publisher media fanout did not meet its quality threshold. Neither result establishes production capacity or high availability.
+
 ## Evaluations
 
 Validate and preview roster imports. Enforce class membership, team-size limits, and one team per student per project. Rubrics support rating and text fields and are frozen for each round. Eligible peers submit once per round, excluding their own team, within server-enforced deadlines. Submission retries are idempotent. Authorized staff access persisted responses, real aggregates, and CSV exports.

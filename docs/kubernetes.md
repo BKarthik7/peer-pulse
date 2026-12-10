@@ -34,9 +34,9 @@ The standalone chart accepts HTTPS origins, image references, existing secret na
 
 ## Pod and data behavior
 
-The API, frontend and media proxy have two replicas. API infrastructure clients are dependency-injected singletons per process; tenant, login, meeting and capability state lives in PostgreSQL/Redis. WebSocket fanout uses Redis and requires no sticky HTTP session. Optional API CPU autoscaling requires an installed metrics provider; the local profile leaves it disabled.
+The API, frontend, media proxy and NGINX gateway data plane have two replicas. API infrastructure clients are dependency-injected singletons per process; tenant, login, meeting and capability state lives in PostgreSQL/Redis. WebSocket fanout uses Redis and requires no sticky HTTP session. Optional API CPU autoscaling requires an installed metrics provider; the local profile leaves it disabled.
 
-PostgreSQL and Redis each have one persistent primary. Keycloak persists identity data in its own PostgreSQL database. These data services and the one SFU are not highly available. A room occupies a single SFU node; more replicas do not prove a 500-attendee room's capacity. Capacity remains a measurement target for the later load-test milestone.
+PostgreSQL and Redis each have one persistent primary. Keycloak persists identity data in its own PostgreSQL database. These data services and the one SFU are not highly available. A room occupies a single SFU node; more replicas do not prove a 500-attendee room's capacity. See the [measured capacity results](capacity.md), including the failed 500-attendee/12-publisher media quality threshold.
 
 Application pods run without root or service-account credentials, drop capabilities, use read-only roots and bounded scratch storage, and have resource limits and readiness/liveness probes. Owner credentials appear only in operator Jobs and the database bootstrap secret. Migration Jobs run once per Helm release revision with database advisory locking. API readiness checks that the bundled latest migration and its checksum are present using the restricted application role, so a new API cannot serve traffic against an older schema during an upgrade. Explicit development seeding is disabled in default chart values and enabled only by the local profile. Reseeding never restores revoked roles or rewrites user changes.
 
@@ -50,15 +50,32 @@ npm run cluster:backup
 
 This creates a new private directory under `.local/backups`, streams `globals.sql`, `peerpulse.dump`, and `keycloak.dump`, then records their byte counts and SHA-256 digests in `manifest.json`. Only a completed backup has that manifest. Role password hashes, SSO identities and academic feedback are sensitive; retain the private permissions and keep a protected copy outside the cluster. Database dumps are individually consistent snapshots. Avoid simultaneous administrative identity/provisioning changes when taking the pair.
 
-Restore into a fresh isolated PostgreSQL 18 instance first. Initialize that instance with a different superuser name, such as `restore_owner`, so the saved `peerpulse_owner` role can be created. Restore globals before either database, create `peerpulse` owned by `peerpulse_owner` and `keycloak` owned by `keycloak`, then restore each custom archive with `pg_restore --exit-on-error --single-transaction`. Run these operations inside the isolated instance:
+Restore into a fresh isolated PostgreSQL 18 instance first. Initialize it with the original bootstrap superuser name `peerpulse_owner` and an empty operator database `restore_validation`. Confirm that this role has OID 10. Using another bootstrap name breaks PostgreSQL 18 restoration of the original role-membership grantor; this is reproduced by `tests/globals-restore.test.ts` and described in the [upstream PostgreSQL discussion](https://www.postgresql.org/message-id/CA%2BC_kKWHMP4c56jx1BPvP1jmjp2pmBu0Cw07fPVECUmkJSnT4w@mail.gmail.com).
+
+From the repository, verify the private backup and prepare a separate globals restore file. Set `directory` to the completed backup directory. This removes only the duplicate `CREATE ROLE peerpulse_owner` statement because `initdb` already created that identity; it preserves its attributes/password, every other role, original grantors, and membership options. The original archive stays unchanged for checksum verification.
+
+```js
+// Run with node --input-type=module from the repository root.
+import { readFile, writeFile } from 'node:fs/promises';
+import { verifyBackup } from './scripts/verify-backup.mjs';
+import { preparePeerPulseGlobals } from './scripts/restore-globals.mjs';
+const directory = '.local/backups/REPLACE_WITH_COMPLETED_BACKUP';
+await verifyBackup(directory);
+await writeFile(`${directory}/globals.restore.sql`,
+  preparePeerPulseGlobals(await readFile(`${directory}/globals.sql`)),
+  { flag: 'wx', mode: 0o600 });
+```
+
+Mount that private directory at `/backup` in the isolated instance. Restore globals before either database, preserve owners and privileges, and apply the database connection ACLs:
 
 ```sh
-psql -U restore_owner --set ON_ERROR_STOP=1 -f /backup/globals.sql
-createdb -U restore_owner --owner=peerpulse_owner peerpulse
-createdb -U restore_owner --owner=keycloak keycloak
-pg_restore -U restore_owner --dbname=peerpulse --exit-on-error --single-transaction /backup/peerpulse.dump
-pg_restore -U restore_owner --dbname=keycloak --exit-on-error --single-transaction /backup/keycloak.dump
-psql -U restore_owner --dbname=postgres --set ON_ERROR_STOP=1 <<'SQL'
+psql -X -U peerpulse_owner -d restore_validation -c "SELECT oid=10 FROM pg_roles WHERE rolname='peerpulse_owner'"
+psql -X -U peerpulse_owner -d restore_validation --set ON_ERROR_STOP=1 -f /backup/globals.restore.sql
+createdb -U peerpulse_owner --owner=peerpulse_owner peerpulse
+createdb -U peerpulse_owner --owner=keycloak keycloak
+pg_restore -U peerpulse_owner --dbname=peerpulse --exit-on-error --single-transaction /backup/peerpulse.dump
+pg_restore -U peerpulse_owner --dbname=keycloak --exit-on-error --single-transaction /backup/keycloak.dump
+psql -X -U peerpulse_owner --dbname=restore_validation --set ON_ERROR_STOP=1 <<'SQL'
 REVOKE ALL ON DATABASE peerpulse FROM PUBLIC;
 GRANT CONNECT ON DATABASE peerpulse TO peerpulse_runtime;
 REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
@@ -68,10 +85,16 @@ SQL
 
 Preserve object owners and ACLs: do not use `--no-owner` or `--no-privileges`. Otherwise a SECURITY DEFINER function can acquire the restore superuser as its owner and defeat the runtime role boundary. Verify function owners are the original restricted provisioning/worker roles, that `peerpulse_runtime` is NOINHERIT and cannot assume those roles, and that restored tenant/evaluation counts agree before pointing an application at the restored instance. Retain matching deployment secrets and certificates alongside the databases. Redis presence/cache can rebuild; authoritative work and retriable events remain in PostgreSQL.
 
-The cluster acceptance command creates real backups and verifies the evaluation archive inventory. A full restore-and-recovery exercise is part of the later recovery milestone.
+Before any cutover, run `tests/restore-audit.sql` against the restored `peerpulse` database using its owner. It verifies restricted definer ownership, runtime role attributes, and positive/negative tenant reads. It also revokes every restored application login and media connection, removes pending OIDC flows, and clears publishing leases. A backup predates later logouts and role removals: review authorization changes since the backup, invalidate restored Keycloak SSO sessions through its Admin API, and drain existing SFU connections and transient Redis state before accepting traffic. Restart application workers against the restored database and require fresh sign-in. Keep the old installation stopped during cutover.
+
+The cluster acceptance command creates actual backups and restores globals plus both databases into a disposable PostgreSQL pod in a separate namespace with denied network ingress/egress. It compares academic and identity row counts/content fingerprints, requires persisted evaluations, runs the restore security/session audit, and reports elapsed restore time. It deletes only its own validation namespace afterward; it does not switch application databases. Database restoration alone does not prove a complete identity/SFU cutover.
 
 ## Validation
 
 Optional self-hosted logging, tracing, dashboards and replica metrics are installed with `npm run cluster:observability`; see [the observability operator guide](observability.md). The application chart leaves export disabled until that separate stack and its private Secrets are provisioned.
 
 `npm run cluster:verify` requires the application images already built by `npm run stack:verify`. It installs a fresh uniquely named Kind cluster, verifies two API replicas, proves an allowed API-to-SFU connection and a denied web-to-SFU connection, exercises real Keycloak sign-in and separate-browser screen playback, repeats with TURN/TLS forced, and backs up the resulting databases. On a local machine, trust its generated CA before running browser acceptance. Required CI includes both Compose and Kubernetes acceptance; chart linting alone is insufficient.
+
+The installer waits for three consecutive trusted public HTTPS readiness responses after Gateway programming. The browser verifier pauses with an active screen share and rolls both API replicas while continuously requiring public readiness, moving playback and the original capture. It then replaces gateway pods only in its own disposable cluster. Gateway replacement can interrupt HTTPS and permission heartbeats; this recovery has a bounded readiness gate and must resume live updates without requesting capture automatically. If a failed heartbeat or media disconnect ended capture, the verifier checks stopped tracks and clicks Share again to grant fresh consent before requiring moving video and completing evaluation/CSV. If the original capture remains live and authorized, it can resume without another capture request. This expected crash-recovery interruption does not relax the separate zero-error rolling-upgrade check. The verifier also renders the actual read-only Kibana dashboard and restores both database archives with their globals into a separate isolated PostgreSQL namespace.
+
+For an operator-managed restart, keep PostgreSQL and Redis available, roll stateless deployments with readiness probes and graceful termination, and verify both `/api/ready` and an authenticated meeting afterward. Redis is shared ephemeral state: restoring its old contents can reintroduce stale presence or leases. A database or identity restore requires the explicit session invalidation and media drain described above. A restarted API must recover from current database snapshots; never replay a failed business mutation automatically. A lost screen capture requires another user click. The local single-node cluster and single data primaries do not promise uninterrupted service after a node failure; gateway replicas on that same node do not remove the node failure boundary.

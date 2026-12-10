@@ -12,7 +12,7 @@ export function dashboardObjects() {
     type: 'visualization', id: `pulse-${id}`, references: [indexReference],
     attributes: {
       title, description: 'Self-hosted PeerPulse operational telemetry',
-      visState: JSON.stringify({ title, type: 'metric', params: { addTooltip: true, addLegend: false, metric: { labels: { show: true }, style: { fontSize: 36 } } }, aggs: [{ id: '1', enabled: true, type: metric, schema: 'metric', params: metric === 'avg' ? { field: 'durationMs' } : {} }] }),
+      visState: JSON.stringify({ title, type: 'metric', params: { addTooltip: true, addLegend: false, type: 'metric', metric: { percentageMode: false, useRanges: false, colorSchema: 'Green to Red', metricColorMode: 'None', colorsRange: [{ from: 0, to: 10000 }], labels: { show: true }, invertColors: false, style: { bgFill: '#000', bgColor: false, labelColor: false, subText: '', fontSize: 36 } } }, aggs: [{ id: '1', enabled: true, type: metric, schema: 'metric', params: metric === 'avg' ? { field: 'durationMs' } : {} }] }),
       uiStateJSON: '{}', version: 1,
       kibanaSavedObjectMeta: { searchSourceJSON: source(query) },
     },

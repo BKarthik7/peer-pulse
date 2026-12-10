@@ -159,7 +159,7 @@ export function ResultsPanel({ sessionId, roundId }: { sessionId: string; roundI
           <button className="secondary" onClick={results.reload}>
             Refresh results
           </button>
-          <a className="button secondary" href={`${api.base}/${base}.csv`}>
+          <a className="button secondary" href={`${api.base}/${base}.csv`} download>
             Download CSV
           </a>
         </div>
