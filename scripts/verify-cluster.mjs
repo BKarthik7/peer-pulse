@@ -4,6 +4,9 @@ import { homedir } from 'node:os';
 import { connect as connectTls } from 'node:tls';
 import { resolve } from 'node:path';
 import { clusterUp, run } from './cluster.mjs';
+import { runBrowserRecovery } from './browser-recovery.mjs';
+import { waitPublicReady } from './public-readiness.mjs';
+import { checkRollingTraffic } from './check-rollout.mjs';
 import { backupCluster } from './backup-cluster.mjs';
 import { verifyRestore } from './verify-restore.mjs';
 import { verifyKibanaUi } from './verify-kibana-ui.mjs';
@@ -146,7 +149,22 @@ try {
     NODE_EXTRA_CA_CERTS: resolve('.local/kubernetes/ca.crt'),
     STACK_MEDIA_RELAY: '0',
   };
-  await run(process.execPath, ['tests/stack-browser.mjs'], { env });
+  await runBrowserRecovery(env, async () => {
+    const ca = await readFile('.local/kubernetes/ca.crt');
+    await checkRollingTraffic(settings.publicUrl, ca, async () => {
+      await kubectl(['rollout', 'restart', 'deployment', `${settings.prefix}-api`, '-n', settings.namespace]);
+      await kubectl(['rollout', 'status', 'deployment', `${settings.prefix}-api`, '-n', settings.namespace, '--timeout=60s']);
+    });
+    const gatewaySelector = `peer-pulse.io/gateway=${settings.release}`;
+    const gatewayPods = JSON.parse(await kubectl(['get', 'pods', '-n', settings.namespace, '-l', gatewaySelector, '-o', 'json'], { capture: true })).items;
+    assert(gatewayPods.length > 0, 'The isolated verification cluster must have gateway pods to restart');
+    const started = performance.now();
+    // This cluster was created exclusively by this verifier. A single-gateway
+    // restart has an expected interruption; ordinary rolling upgrades remain strict.
+    await kubectl(['delete', 'pods', '-n', settings.namespace, ...gatewayPods.map(pod => pod.metadata.name), '--wait=true', '--timeout=45s']);
+    const statuses = await waitPublicReady(settings.publicUrl, ca);
+    console.log(`Gateway restart recovered public HTTPS in ${((performance.now() - started) / 1000).toFixed(1)}s: ${JSON.stringify(statuses)}`);
+  });
   await run(process.execPath, ['tests/stack-browser.mjs'], {
     env: { ...env, STACK_MEDIA_RELAY: '1', STACK_MEDIA_RELAY_TLS: '1' },
   });

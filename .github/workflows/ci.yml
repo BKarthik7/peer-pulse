@@ -53,6 +53,11 @@ jobs:
         run: npm run capacity:tools
       - name: Smoke-test the media measurement harness with 20 attendees
         run: npm run capacity:media -- --attendees 20 --publishers 3 --seconds 10
+      - name: Smoke-test authenticated control-plane load and logout revocation
+        env:
+          CONTROL_ATTENDEES: '20'
+          CONTROL_SECONDS: '5'
+        run: npm run capacity:control
       - run: npm run build
       - run: git diff --check
       - name: Build and verify the complete self-hosted stack
