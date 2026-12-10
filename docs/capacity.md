@@ -43,6 +43,19 @@ Local hardware: Intel Core i7-12850HX, 24 available logical CPUs, approximately 
 
 Failed runs are retained as failed results. Their connection and track counts are not usable-capacity claims. The controlled cases distinguish connection scale from simultaneous media fanout, but do not yet establish whether the limiting factor is the SFU, the single-process generator, or their combination on the same host.
 
+## GitHub runner cross-check
+
+The opt-in `Media stress measurement` GitHub Actions workflow repeats the 100/12 and 500/12 scenarios on a standard free runner for this public repository. Run it manually from the Actions tab. It records quality failures as failed *measurements* while keeping the workflow successful when the measurement and sanitized artifact complete. Full raw logs and temporary API credentials are not uploaded. [GitHub's runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) lists the public Linux runner at four CPUs and 16GiB RAM.
+
+[Run 48616260707](https://github.com/BKarthik7/peer-pulse/actions/runs/48616260707) used a Xeon Platinum 8573C with four available CPUs and approximately 15.6GiB RAM. One SFU, the CLI generator and Chrome shared that runner. The SFU had a 4GiB Go memory target, and the generator had a 4GiB target. Both used pinned LiveKit 1.13.11 and CLI 2.20.2, the same synthetic H.264 4×4 layout and one animated screen as the local test.
+
+| Scenario | Result | Tracks | Estimated loss | Peak SFU / generator CPU | Peak SFU / generator RSS |
+| --- | --- | --- | --- | --- | --- |
+| 100 attendees, 12 publishers, 20 seconds | Passed | 2,200/2,200, none empty | 0% | 169.5% / 177.1% | 841MiB / 673MiB |
+| 500 attendees, 12 publishers, 60 seconds | Failed quality threshold | 12,200/12,200, four empty | 33.23% | 273.4% / 239.7% | 3,741MiB / 3,704MiB |
+
+The [100-attendee](benchmarks/media-github-100-2026-12-11.json) and [500-attendee](benchmarks/media-github-500-2026-12-11.json) sanitized reports include the run's hardware, counts, resource peaks and hashes of its private full reports. The 100/12 result improves on the local 100/12 diagnostic, but 500/12 fails on both machines. Runner size alone does not explain the full-scale failure. The CLI counts a dropped packet when its receiver-side sample builder drops it; that metric cannot distinguish transport loss, SFU forwarding delay and generator processing without independent RTP/RTCP or packet-capture evidence. The cause and a qualified 500/12 deployment profile remain open in [issue #61](https://github.com/BKarthik7/peer-pulse/issues/61).
+
 [Sanitized measurement records](benchmarks/media-local-2026-12-07.json) contain the completed runs, hardware/resource summaries and hashes of the original private reports. Raw credentials, addresses, SDP and logs are excluded. The interrupted batching diagnostic has no completed report and is excluded from the measurement results.
 
 ## Reproduce authenticated control-plane traffic

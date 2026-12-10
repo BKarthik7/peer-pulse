@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "startedAt": "2026-12-10T18:28:07.738Z",
+  "finishedAt": "2026-12-10T18:30:07.813Z",
+  "originalReportSha256": "c673bea7a162ee6ca59dc22d43ce0818d6c1f2edfbcd9eda2831560027fd8d43",
+  "host": {
+    "platform": "linux",
+    "release": "7.0.0-1020-azure",
+    "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "visibleCpus": 4,
+    "availableCpus": 4,
+    "totalMemoryBytes": 16758386688,
+    "freeMemoryBytes": 15587864576,
+    "node": "v24.22.3",
+    "sameHostGenerator": true
+  },
+  "scenario": {
+    "attendees": 500,
+    "publishers": 12,
+    "subscribers": 488,
+    "cameraTracks": 12,
+    "microphoneTracks": 12,
+    "screenTracks": 1,
+    "steadySeconds": 60,
+    "rampPerSecond": 10,
+    "generatorShards": 1,
+    "udpBatchSize": 0,
+    "udpBatchFlushMs": 0,
+    "cameraLayout": "4x4",
+    "videoCodec": "h264",
+    "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+  },
+  "tools": {
+    "livekit": "1.13.11",
+    "cli": "2.20.2"
+  },
+  "resourceTargets": {
+    "sfuGoMemory": "4GiB",
+    "generatorGoMemory": "4GiB",
+    "goSfuProcessors": 4,
+    "goProcessorsPerGenerator": 4
+  },
+  "sfuGc": {
+    "collections": 34,
+    "cumulativeCpuPercent": 4,
+    "peakLiveHeapMiB": 2384,
+    "lastHeapGoalMiB": 3118
+  },
+  "resources": {
+    "sfuPeakCpuPercent": 273.4,
+    "sfuPeakRssBytes": 3922976768,
+    "generatorPeakCpuPercent": 239.7,
+    "generatorPeakRssBytes": 3883569152
+  },
+  "result": {
+    "exit": 0,
+    "peakParticipants": 500,
+    "steadySamples": 51,
+    "steadyFailures": 0,
+    "inventoryErrors": 0,
+    "receivedTracks": 12200,
+    "expectedReceivedTracks": 12200,
+    "receivedPackets": 2976908,
+    "droppedPackets": 1481632,
+    "packetLossPercent": 33.23132684690504,
+    "subscriberErrors": 0,
+    "emptyTracks": 4,
+    "parsedTrackRows": 12200
+  },
+  "passed": false,
+  "cancelled": false
+}
