@@ -9,6 +9,7 @@ livekit_packet_total{node_id="other-node",direction="outgoing",transmission="ini
 livekit_packet_total{direction="outgoing",transmission="retransmit",node_id="secret-node"} 7
 livekit_packet_loss_total{direction="outgoing",source="CAMERA",node_id="secret-node"} 4
 livekit_nack_total{direction="incoming",node_id="secret-node"} 3
+livekit_rtx_capped_total{kind="video",node_id="secret-node"} 6
 livekit_unrelated_total{node_id="secret-node"} 999
 `;
   const result = parseMediaTransportMetrics(metrics);
@@ -17,6 +18,7 @@ livekit_unrelated_total{node_id="secret-node"} 999
     'livekit_packet_total:outgoing:retransmit:all': 7,
     'livekit_packet_loss_total:outgoing:all:all': 4,
     'livekit_nack_total:incoming:all:all': 3,
+    'livekit_rtx_capped_total:all:all:all': 6,
   });
   expect(JSON.stringify(result)).not.toContain('secret-node');
 });
