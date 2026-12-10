@@ -432,6 +432,30 @@ it('evicts a live SFU participant whose binding is missing after database recove
   } finally { dropped.mockRestore(); await page.close(); }
 });
 
+it('removes more than one queue batch after an institution is disabled', async () => {
+  const dropped = vi.spyOn(app.get(MediaService), 'webhook').mockResolvedValue(undefined);
+  const access = [];
+  for (let index = 0; index < 31; index++) access.push(await grant());
+  const page = await browser.newPage();
+  try {
+    await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+    await page.evaluate(async grants => {
+      const rooms = grants.map(() => new (window as any).LivekitClient.Room());
+      (window as any).bulkRooms = rooms;
+      for (let offset = 0; offset < grants.length; offset += 4) await Promise.all(grants.slice(offset, offset + 4).map((grant, index) => rooms[offset + index].connect(grant.serverUrl, grant.token)));
+    }, access);
+    const identities = new Set(access.map(grant => grant.participantIdentity));
+    expect((await app.get(MediaControl).rooms.listParticipants(access[0].roomName)).filter(participant => identities.has(participant.identity))).toHaveLength(31);
+    await owner.query('UPDATE pulse.tenants SET enabled=false WHERE id=$1', [tenantId]);
+    await app.get(MediaService).reconcileTenant(tenantId);
+    expect((await app.get(MediaControl).rooms.listParticipants(access[0].roomName)).filter(participant => identities.has(participant.identity))).toHaveLength(0);
+  } finally {
+    await owner.query('UPDATE pulse.tenants SET enabled=true WHERE id=$1', [tenantId]);
+    dropped.mockRestore();
+    await page.close();
+  }
+}, 60_000);
+
 it('establishes a real browser media transport using only the self-hosted TURN relay', async () => {
   const access = await grant();
   const page = await browser.newPage();

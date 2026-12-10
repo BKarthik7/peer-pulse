@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { Principal } from '@peer-pulse/contracts';
 import { DatabaseService, type TenantDatabase } from './database.js';
 import { identities, loginSessions, memberships, tenants } from './schema.js';
@@ -114,7 +114,9 @@ export class MediaRepository {
     }
   }
 
-  removals(tenantId: string) { return this.database.tenant(tenantId, db => db.select().from(mediaRemovals).where(eq(mediaRemovals.tenantId, tenantId)).limit(20)); }
+  removals(tenantId: string, after?: { sessionId: string; identity: string }) {
+    return this.database.tenant(tenantId, db => db.select().from(mediaRemovals).where(and(eq(mediaRemovals.tenantId, tenantId), after ? or(gt(mediaRemovals.sessionId, after.sessionId), and(eq(mediaRemovals.sessionId, after.sessionId), gt(mediaRemovals.identity, after.identity))) : undefined)).orderBy(asc(mediaRemovals.sessionId), asc(mediaRemovals.identity)).limit(20));
+  }
 
   removed(tenantId: string, sessionId: string, identity: string) {
     return this.database.tenant(tenantId, async db => {
