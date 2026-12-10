@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, feat/61-media-capacity]
 
 permissions:
   contents: read
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   application:
+    if: github.ref != 'refs/heads/feat/61-media-capacity'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -66,6 +67,7 @@ jobs:
         run: npm run cluster:verify
 
   observability:
+    if: github.ref != 'refs/heads/feat/61-media-capacity'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -82,4 +84,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require successful application and observability checks
+        if: github.ref != 'refs/heads/feat/61-media-capacity'
         run: test "${{ needs.application.result }}" = success && test "${{ needs.observability.result }}" = success
+
+  media-stress:
+    if: github.ref == 'refs/heads/feat/61-media-capacity'
+    uses: ./.github/workflows/media-stress.yml
