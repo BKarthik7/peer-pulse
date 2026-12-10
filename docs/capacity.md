@@ -45,7 +45,24 @@ Failed runs are retained as failed results. Their connection and track counts ar
 
 [Sanitized measurement records](benchmarks/media-local-2026-12-07.json) contain the completed runs, hardware/resource summaries and hashes of the original private reports. Raw credentials, addresses, SDP and logs are excluded. The interrupted batching diagnostic has no completed report and is excluded from the measurement results.
 
-## Limits of this measurement
+## Reproduce authenticated control-plane traffic
+
+Run the separate opt-in harness with the same Node.js, PostgreSQL test helper and Redis prerequisites as the native suite:
+
+```sh
+npm run capacity:control
+CONTROL_ATTENDEES=20 CONTROL_SECONDS=5 npm run capacity:control
+```
+
+It starts two API instances sharing real PostgreSQL and Redis, creates fresh tenant-scoped fixture identities and enrollment, issues actual opaque login cookies and CSRF tokens, and connects distinct attendees over Socket.IO. It ramps at ten connections per second. During the requested thirty-second window, each client syncs every five seconds with a staggered start. Final client sleep completion can extend the observed steady phase by up to five seconds; both requested and observed durations are recorded. The real server also reauthorizes clients every five seconds. At 500 connections, an additional authenticated client must receive `SESSION_FULL`. Ten peer logins are then revoked through the normal logout endpoint; their connections must end while the others remain present. Cleanup removes only the harness's random fixture data.
+
+The run fails on unexpected disconnects, invalid replies, sync timeouts, missing distinct participants, failed revocation, or sync p95 over the declared 1,000ms budget. Environment values are bounded: 2–500 attendees, 5–120 steady seconds and 1–20 new connections/second, with ramp plus steady time limited to 220 seconds. Reports use private directories under `.local/capacity/control-…/`; they contain timings, counts and machine/process resources, excluding cookies and identity data. CI runs the 20-client smoke case.
+
+On the local hardware above, the 500-attendee run passed: all 500 distinct users remained connected, the 501st was rejected, all ten revoked logins disconnected, and no unexpected errors occurred. It recorded 3,001 successful syncs, p50 23.6ms, p95 584.4ms and maximum 712.6ms. Ramp time was 49.2 seconds; observed steady phase was 35.0 seconds for the requested thirty-second window. Join p95 was 301.6ms. The combined API/generator process peaked at 139.2% CPU and approximately 337MiB RSS. The 20-client smoke also passed, with sync p95 28.0ms. [Sanitized control-plane records](benchmarks/control-local-2026-12-10.json) retain both runs and original-report hashes.
+
+These are two API instances inside one Node process, with the generator in that same process. They prove authenticated control traffic and shared-state boundaries for this scenario. They do not measure independent-pod CPU, 500 OIDC sign-ins, browser rendering, TLS routing, media, or a production load-balancer deployment. The successful control-plane result does not change the failed 500-attendee/12-publisher media result.
+
+## Limits of the media measurement
 
 This tests SFU transport with administrative grants and synthetic media on one host. It does not measure 500 application sign-ins, tenant authorization requests, UI rendering, WAN conditions, TURN/TLS overhead, or end-to-end audio/video latency. Browser acceptance covers actual application authorization and screen playback separately. Packet loss here is the pinned generator's sample-builder estimate, rather than an independent packet capture.
 

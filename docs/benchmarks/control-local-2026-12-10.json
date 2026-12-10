@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "productionCapacityCertified": false,
+  "runs": [
+    {
+      "version": 1,
+      "startedAt": "2026-12-10T17:21:09.752Z",
+      "attendees": 20,
+      "seconds": 5,
+      "rampPerSecond": 10,
+      "scope": "Two API instances and Node Socket.IO generator in one process; real PostgreSQL and Redis; fixture-issued cookies and CSRF. Excludes OIDC, browser rendering, TLS, media and independent-pod CPU.",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "logicalCpus": 24,
+        "totalMemoryBytes": 33316163584,
+        "node": "v24.23.0"
+      },
+      "criteria": {
+        "unexpectedErrors": 0,
+        "steadySyncP95Ms": 1000,
+        "allConnectionsPresent": true,
+        "revokedLoginsDisconnected": true
+      },
+      "passed": true,
+      "rampSeconds": 1.1595889209999997,
+      "presence": {
+        "connections": 20,
+        "participants": 20
+      },
+      "steadySeconds": 9.750943278,
+      "revokedConnections": 10,
+      "finishedAt": "2026-12-10T17:21:25.550Z",
+      "join": {
+        "samples": 20,
+        "p50Ms": 139.124546,
+        "p95Ms": 220.66992500000015,
+        "maxMs": 231.58888399999978
+      },
+      "sync": {
+        "samples": 20,
+        "p50Ms": 20.737364999999045,
+        "p95Ms": 27.95927500000016,
+        "maxMs": 34.3744829999996
+      },
+      "failures": {},
+      "combinedProcess": {
+        "samples": 15,
+        "peakCpuPercent": 146.1469587825238,
+        "peakRssBytes": 345858048
+      },
+      "sourceReportSha256": "3d0d357dac9748cebe7f316ca6a616fe870c6239f930ee0a1bf6632c15dd0861"
+    },
+    {
+      "version": 1,
+      "startedAt": "2026-12-10T17:21:44.365Z",
+      "attendees": 500,
+      "seconds": 30,
+      "rampPerSecond": 10,
+      "scope": "Two API instances and Node Socket.IO generator in one process; real PostgreSQL and Redis; fixture-issued cookies and CSRF. Excludes OIDC, browser rendering, TLS, media and independent-pod CPU.",
+      "host": {
+        "platform": "linux",
+        "release": "7.0.0-44-generic",
+        "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+        "logicalCpus": 24,
+        "totalMemoryBytes": 33316163584,
+        "node": "v24.23.0"
+      },
+      "criteria": {
+        "unexpectedErrors": 0,
+        "steadySyncP95Ms": 1000,
+        "allConnectionsPresent": true,
+        "revokedLoginsDisconnected": true
+      },
+      "passed": true,
+      "rampSeconds": 49.207642156,
+      "presence": {
+        "connections": 500,
+        "participants": 500
+      },
+      "overflowRejected": true,
+      "steadySeconds": 34.998696079,
+      "revokedConnections": 10,
+      "finishedAt": "2026-12-10T17:23:18.163Z",
+      "join": {
+        "samples": 500,
+        "p50Ms": 102.21104100000048,
+        "p95Ms": 301.6141729999945,
+        "maxMs": 568.3703690000002
+      },
+      "sync": {
+        "samples": 3001,
+        "p50Ms": 23.595352000003913,
+        "p95Ms": 584.4318760000024,
+        "maxMs": 712.6377929999871
+      },
+      "failures": {},
+      "combinedProcess": {
+        "samples": 93,
+        "peakCpuPercent": 139.1720062675026,
+        "peakRssBytes": 353337344
+      },
+      "sourceReportSha256": "b52f666d17e26496febecb1c1a7fa9a358f49e72e64c9b0266d53a70ab5c2d17"
+    }
+  ]
+}
