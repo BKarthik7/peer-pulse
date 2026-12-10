@@ -42,7 +42,8 @@
     "cluster:backup": "node scripts/backup-cluster.mjs",
     "cluster:observability": "node scripts/observability-cluster.mjs",
     "capacity:tools": "node scripts/install-load-tools.mjs",
-    "capacity:media": "node scripts/measure-media.mjs"
+    "capacity:media": "node scripts/measure-media.mjs",
+    "capacity:control": "vitest run --config vitest.capacity.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
