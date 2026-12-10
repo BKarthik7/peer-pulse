@@ -6,7 +6,7 @@ export async function runBrowserRecovery(env, recover) {
     env: { ...process.env, ...env, STACK_RECOVERY_CHECK: '1' },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
-  let checkpoint = false;
+  let checkpoints = 0;
   let completed = false;
   let recovery;
   try {
@@ -14,17 +14,18 @@ export async function runBrowserRecovery(env, recover) {
       const timer = setTimeout(() => reject(new Error('Browser recovery verification exceeded its four-minute deadline')), 240_000);
       child.once('error', error => { clearTimeout(timer); reject(error); });
       child.on('message', message => {
-        if (message?.type !== 'screen-ready' || checkpoint) return;
-        checkpoint = true;
-        recovery = recover().then(() => {
-          completed = true;
-          if (child.connected) child.send({ type: 'recovery-complete' }, error => { if (error) reject(error); });
+        const expected = checkpoints === 0 ? 'screen-ready' : checkpoints === 1 ? 'api-verified' : undefined;
+        if (!expected || message?.type !== expected) return;
+        const phase = ++checkpoints;
+        recovery = recover(phase).then(() => {
+          completed = phase === 2;
+          if (child.connected) child.send({ type: phase === 1 ? 'api-recovery-complete' : 'gateway-recovery-complete' }, error => { if (error) reject(error); });
         }).catch(reject);
       });
       child.once('exit', code => {
         clearTimeout(timer);
-        if (code === 0 && checkpoint && completed) resolve();
-        else reject(new Error(`Browser recovery verification exited with status ${code}; checkpoint=${checkpoint}, completed=${completed}`));
+        if (code === 0 && checkpoints === 2 && completed) resolve();
+        else reject(new Error(`Browser recovery verification exited with status ${code}; checkpoints=${checkpoints}, completed=${completed}`));
       });
     });
   } finally {

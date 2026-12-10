@@ -149,18 +149,21 @@ try {
     NODE_EXTRA_CA_CERTS: resolve('.local/kubernetes/ca.crt'),
     STACK_MEDIA_RELAY: '0',
   };
-  await runBrowserRecovery(env, async () => {
+  await runBrowserRecovery(env, async phase => {
     const ca = await readFile('.local/kubernetes/ca.crt');
-    await checkRollingTraffic(settings.publicUrl, ca, async () => {
-      await kubectl(['rollout', 'restart', 'deployment', `${settings.prefix}-api`, '-n', settings.namespace]);
-      await kubectl(['rollout', 'status', 'deployment', `${settings.prefix}-api`, '-n', settings.namespace, '--timeout=60s']);
-    });
+    if (phase === 1) {
+      await checkRollingTraffic(settings.publicUrl, ca, async () => {
+        await kubectl(['rollout', 'restart', 'deployment', `${settings.prefix}-api`, '-n', settings.namespace]);
+        await kubectl(['rollout', 'status', 'deployment', `${settings.prefix}-api`, '-n', settings.namespace, '--timeout=60s']);
+      });
+      return;
+    }
     const gatewaySelector = `peer-pulse.io/gateway=${settings.release}`;
     const gatewayPods = JSON.parse(await kubectl(['get', 'pods', '-n', settings.namespace, '-l', gatewaySelector, '-o', 'json'], { capture: true })).items;
     assert(gatewayPods.length > 0, 'The isolated verification cluster must have gateway pods to restart');
     const started = performance.now();
-    // This cluster was created exclusively by this verifier. A single-gateway
-    // restart has an expected interruption; ordinary rolling upgrades remain strict.
+    // This cluster was created exclusively by this verifier. Replacing all gateway pods
+    // has an expected interruption; ordinary rolling upgrades remain strict.
     await kubectl(['delete', 'pods', '-n', settings.namespace, ...gatewayPods.map(pod => pod.metadata.name), '--wait=true', '--timeout=45s']);
     const statuses = await waitPublicReady(settings.publicUrl, ca);
     console.log(`Gateway restart recovered public HTTPS in ${((performance.now() - started) / 1000).toFixed(1)}s: ${JSON.stringify(statuses)}`);
