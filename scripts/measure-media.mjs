@@ -14,7 +14,7 @@ import { capacityHost, processSampler } from './capacity-metrics.mjs';
 import { parseMediaTransportMetrics } from './media-transport-metrics.mjs';
 import { deltaUdpCounters, readLinuxUdpCounters } from './udp-counters.mjs';
 
-const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'camera-quality': { type: 'string', default: 'high' }, 'browser-subscriber': { type: 'boolean', default: false } } });
+const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'camera-quality': { type: 'string', default: 'high' }, 'browser-subscriber': { type: 'boolean', default: false }, 'sfu-cpuprofile': { type: 'boolean', default: false } } });
 const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
 assert([attendees, publishers, seconds, ramp, shards].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
 assert(publishers >= 1 && publishers <= 12 && attendees > publishers + (values['browser-subscriber'] ? 1 : 0) && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
@@ -30,7 +30,7 @@ assert.equal(execFileSync(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['
 const directory = resolve('.local/capacity', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
 await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
-const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', cameraQuality: values['camera-quality'], browserCamera, videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], sfuCpuProfile: values['sfu-cpuprofile'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', cameraQuality: values['camera-quality'], browserCamera, videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
 const udpBefore = await readLinuxUdpCounters();
 const sampleProcess = processSampler();
 report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
@@ -48,7 +48,7 @@ const observeGc = chunk => {
 };
 const apiKey = `capacity-${randomUUID()}`, apiSecret = randomBytes(40).toString('base64url');
 const server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<!doctype html><title>Local capacity fixture</title>'); });
-let native, browser, closed, monitor;
+let native, browser, closed, monitor, profilePromise;
 const generators = [];
 let finished = false, steadyAt;
 let cancelled = false, deadline;
@@ -62,7 +62,7 @@ try {
   const port = await freePort();
   const metricsPort = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, prometheusPort: metricsPort, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
+  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, prometheusPort: metricsPort, debugPprof: values['sfu-cpuprofile'], env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
   const scrape = async () => {
     const response = await fetch(`http://127.0.0.1:${metricsPort}/metrics`, { signal: AbortSignal.timeout(2000) });
     if (!response.ok) throw new Error('SFU transport metrics endpoint unavailable');
@@ -134,6 +134,19 @@ try {
       const active = participants.filter(participant => participant.state === ParticipantInfo_State.ACTIVE);
       const tracks = active.flatMap(participant => participant.tracks);
       if (!steadyAt && generators.every(generator => generator.readyAt)) steadyAt = Math.max(...generators.map(generator => generator.readyAt));
+      if (steadyAt && values['sfu-cpuprofile'] && !profilePromise) {
+        const profileSeconds = Math.min(20, Math.max(5, seconds - 5));
+        profilePromise = (async () => {
+          try {
+            const response = await fetch(`${url}/debug/pprof/profile?seconds=${profileSeconds}`, { signal: AbortSignal.timeout((profileSeconds + 10) * 1000) });
+            if (!response.ok) throw new Error('pprof endpoint unavailable');
+            const profile = Buffer.from(await response.arrayBuffer());
+            if (profile.length < 100) throw new Error('pprof profile empty');
+            await writeFile(resolve(directory, 'sfu.cpu.pprof'), profile, { mode: 0o600 });
+            report.sfuProfile = { captured: true, seconds: profileSeconds, bytes: profile.length };
+          } catch { report.sfuProfile = { captured: false, seconds: profileSeconds }; }
+        })();
+      }
       const processes = (await Promise.all(generators.map(generator => generator.pid ? sampleProcess(generator.pid) : null))).filter(Boolean);
       const generator = processes.length ? { cpuPercent: processes.reduce((sum, process) => sum + (process.cpuPercent ?? 0), 0), rssBytes: processes.reduce((sum, process) => sum + process.rssBytes, 0), fileDescriptors: processes.reduce((sum, process) => sum + process.fileDescriptors, 0) } : null;
       const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator };
@@ -175,6 +188,7 @@ try {
   clearTimeout(deadline);
   finished = true;
   await monitor;
+  await profilePromise;
   report.sfuTransport.after = await scrape();
   const results = await Promise.all(generators.map(generator => generator.finish()));
   const summaries = results.map(result => result.summary);
@@ -193,7 +207,7 @@ try {
     emptyTracks: results.reduce((sum, result) => sum + result.emptyTracks, 0), parsedTrackRows: rows, generatorResults: results,
   };
   const browserMeasured = !viewer || (report.browserReceiver.errors === 0 && report.browserReceiver.samples.some(sample => sample.inboundTracks >= publishers * 2 + 1 && sample.packetsReceived > 0));
-  report.passed = !cancelled && browserMeasured && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
+  report.passed = !cancelled && (!values['sfu-cpuprofile'] || report.sfuProfile?.captured) && browserMeasured && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
 } catch (error) {
   await writeFile(resolve(directory, 'failure.log'), String(error?.stack ?? error).slice(0, 16000), { mode: 0o600 });
   report.failure = 'Benchmark setup or measurement failed; inspect private artifacts without publishing credentials or candidate addresses.';
@@ -203,6 +217,7 @@ try {
   generators.forEach(generator => generator.stop());
   await closed;
   await monitor;
+  await profilePromise;
   await Promise.allSettled(generators.map(generator => generator.finish()));
   await Promise.allSettled([browser?.close(), native?.close(), new Promise(accept => server.close(accept))]);
   process.removeListener('SIGINT', cancel);
