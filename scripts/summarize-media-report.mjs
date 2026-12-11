@@ -9,6 +9,11 @@ const report = JSON.parse(raw);
 assert.equal(report.version, 1);
 const peak = key => Math.max(0, ...report.samples.map(sample => sample[key]?.cpuPercent ?? 0));
 const memory = key => Math.max(0, ...report.samples.map(sample => sample[key]?.rssBytes ?? 0));
+const receiverSamples = report.browserReceiver?.samples ?? [];
+const firstFullReceiver = receiverSamples.find(sample => sample.inboundTracks === report.scenario.publishers * 2 + 1);
+const lastReceiver = receiverSamples.at(-1);
+const receivedSinceFull = firstFullReceiver && lastReceiver ? lastReceiver.packetsReceived - firstFullReceiver.packetsReceived : null;
+const lostSinceFull = firstFullReceiver && lastReceiver ? lastReceiver.packetsLost - firstFullReceiver.packetsLost : null;
 const summary = {
   version: 1,
   startedAt: report.startedAt,
@@ -19,6 +24,15 @@ const summary = {
   tools: report.tools,
   resourceTargets: report.resourceTargets,
   sfuGc: report.sfuGc,
+  sfuTransport: report.sfuTransport,
+  browserReceiver: report.browserReceiver && {
+    errors: report.browserReceiver.errors,
+    samples: receiverSamples.length,
+    peakInboundTracks: Math.max(0, ...receiverSamples.map(sample => sample.inboundTracks)),
+    firstFull: firstFullReceiver,
+    last: lastReceiver,
+    packetLossPercentSinceFull: receivedSinceFull !== null && lostSinceFull !== null && receivedSinceFull + lostSinceFull > 0 ? lostSinceFull / (receivedSinceFull + lostSinceFull) * 100 : null,
+  },
   resources: { sfuPeakCpuPercent: peak('sfu'), sfuPeakRssBytes: memory('sfu'), generatorPeakCpuPercent: peak('generator'), generatorPeakRssBytes: memory('generator') },
   result: report.result && {
     exit: report.result.exit,

@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "startedAt": "2026-12-10T23:44:09.579Z",
+  "finishedAt": "2026-12-10T23:44:45.752Z",
+  "originalReportSha256": "36e58c361c7bd7acd9d3781dcb54532af20eacafbafa1cc2881ceda4cacf48c0",
+  "host": {
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+    "visibleCpus": 24,
+    "availableCpus": 24,
+    "totalMemoryBytes": 33316163584,
+    "freeMemoryBytes": 26662182912,
+    "node": "v24.23.0",
+    "sameHostGenerator": true
+  },
+  "scenario": {
+    "attendees": 100,
+    "publishers": 12,
+    "subscribers": 88,
+    "browserSubscriber": true,
+    "cameraTracks": 12,
+    "microphoneTracks": 12,
+    "screenTracks": 1,
+    "steadySeconds": 20,
+    "rampPerSecond": 10,
+    "generatorShards": 1,
+    "udpBatchSize": 0,
+    "udpBatchFlushMs": 0,
+    "cameraLayout": "4x4",
+    "videoCodec": "h264",
+    "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+  },
+  "tools": {
+    "livekit": "1.13.11",
+    "cli": "2.20.2"
+  },
+  "resourceTargets": {
+    "sfuGoMemory": "8GiB",
+    "generatorGoMemory": "4GiB",
+    "goSfuProcessors": 24,
+    "goProcessorsPerGenerator": 24
+  },
+  "sfuGc": {
+    "collections": 25,
+    "cumulativeCpuPercent": 0,
+    "peakLiveHeapMiB": 419,
+    "lastHeapGoalMiB": 848
+  },
+  "sfuTransport": {
+    "before": {},
+    "after": {
+      "livekit_nack_total:outgoing:all:all": 840837,
+      "livekit_node_packet_total:all:all:dropped": 0,
+      "livekit_node_packet_total:all:all:all": 0,
+      "livekit_packet_loss_total:outgoing:all:all": 6,
+      "livekit_packet_total:incoming:initial:all": 119240,
+      "livekit_packet_total:outgoing:initial:all": 1941306,
+      "livekit_packet_total:outgoing:retransmit:all": 4,
+      "livekit_pli_total:incoming:all:all": 651,
+      "livekit_pli_total:outgoing:all:all": 9018
+    },
+    "scrapeErrors": 0
+  },
+  "browserReceiver": {
+    "errors": 0,
+    "samples": 6,
+    "peakInboundTracks": 25,
+    "firstFull": {
+      "elapsedSeconds": 7.5,
+      "inboundTracks": 25,
+      "packetsReceived": 7527,
+      "packetsLost": 0,
+      "bytesReceived": 5478380,
+      "framesDecoded": 772,
+      "jitterSum": 0.191
+    },
+    "last": {
+      "elapsedSeconds": 28,
+      "inboundTracks": 25,
+      "packetsReceived": 36798,
+      "packetsLost": 25444,
+      "bytesReceived": 32272386,
+      "framesDecoded": 2760,
+      "jitterSum": 0.4890000000000001
+    },
+    "packetLossPercentSinceFull": 46.502787169880285
+  },
+  "resources": {
+    "sfuPeakCpuPercent": 494.8,
+    "sfuPeakRssBytes": 822177792,
+    "generatorPeakCpuPercent": 440.3,
+    "generatorPeakRssBytes": 1001304064
+  },
+  "result": {
+    "exit": 0,
+    "peakParticipants": 100,
+    "steadySamples": 16,
+    "steadyFailures": 0,
+    "inventoryErrors": 0,
+    "receivedTracks": 2175,
+    "expectedReceivedTracks": 2175,
+    "receivedPackets": 1002645,
+    "droppedPackets": 40701,
+    "packetLossPercent": 3.901006952631246,
+    "subscriberErrors": 0,
+    "emptyTracks": 0,
+    "parsedTrackRows": 2175
+  },
+  "passed": false,
+  "cancelled": false
+}

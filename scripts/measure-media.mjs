@@ -11,11 +11,12 @@ import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } fr
 import { freePort, startLiveKit } from '../tests/livekit-server.ts';
 import { MediaLoadGenerator } from './media-load-generator.mjs';
 import { capacityHost, processSampler } from './capacity-metrics.mjs';
+import { parseMediaTransportMetrics } from './media-transport-metrics.mjs';
 
-const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' } } });
+const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'browser-subscriber': { type: 'boolean', default: false } } });
 const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
 assert([attendees, publishers, seconds, ramp, shards].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
-assert(publishers >= 1 && publishers <= 12 && attendees > publishers && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
+assert(publishers >= 1 && publishers <= 12 && attendees > publishers + (values['browser-subscriber'] ? 1 : 0) && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
 assert(seconds >= 10 && seconds <= 300 && ramp >= 1 && ramp <= 10, 'Use 10–300 steady seconds and 1–10 joins per second');
 assert(['2GiB', '4GiB', '8GiB'].includes(values['sfu-memory']), 'Use an explicit 2GiB, 4GiB or 8GiB SFU Go memory target');
 assert(shards >= 1 && shards <= 5 && shards < attendees, 'Use 1–5 generator processes');
@@ -26,7 +27,7 @@ assert.equal(execFileSync(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['
 const directory = resolve('.local/capacity', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
 await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
-const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
 const sampleProcess = processSampler();
 report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
 report.sfuGc = { collections: 0, cumulativeCpuPercent: null, peakLiveHeapMiB: 0, lastHeapGoalMiB: null };
@@ -55,8 +56,15 @@ try {
   await new Promise(accept => server.listen(0, '127.0.0.1', accept));
   const httpPort = server.address().port;
   const port = await freePort();
+  const metricsPort = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
+  native = await startLiveKit({ port, apiKey, apiSecret, webhookUrl: `http://127.0.0.1:${httpPort}/webhook`, prometheusPort: metricsPort, env: { GOMEMLIMIT: values['sfu-memory'], GOMAXPROCS: String(report.host.availableCpus), GODEBUG: 'gctrace=1' }, onStderr: observeGc, batchSize });
+  const scrape = async () => {
+    const response = await fetch(`http://127.0.0.1:${metricsPort}/metrics`, { signal: AbortSignal.timeout(2000) });
+    if (!response.ok) throw new Error('SFU transport metrics endpoint unavailable');
+    return parseMediaTransportMetrics(await response.text());
+  };
+  report.sfuTransport = { before: await scrape(), after: null, scrapeErrors: 0 };
   const rooms = new RoomServiceClient(url, apiKey, apiSecret, { requestTimeout: 5, failover: false });
   const room = `capacity_${randomUUID()}`;
   await rooms.createRoom({ name: room, maxParticipants: attendees });
@@ -84,8 +92,29 @@ try {
     const track = new sdk.LocalVideoTrack(canvas.captureStream(10).getVideoTracks()[0]);
     await room.localParticipant.publishTrack(track, { source: sdk.Track.Source.ScreenShare, videoCodec: 'h264', simulcast: false, videoEncoding: { maxBitrate: 2_000_000, maxFramerate: 10 } });
   }, { url: url.replace('http:', 'ws:'), token: await token.toJwt() });
+  let viewer;
+  if (values['browser-subscriber']) {
+    const viewerToken = new AccessToken(apiKey, apiSecret, { identity: 'capacity-browser-receiver', ttl: '1h' });
+    viewerToken.addGrant({ room, roomJoin: true, canSubscribe: true, canPublish: false, canPublishData: false });
+    viewer = await browser.newPage();
+    await viewer.addInitScript(() => {
+      const Original = window.RTCPeerConnection;
+      window.capacityPeerConnections = [];
+      window.RTCPeerConnection = class extends Original {
+        constructor(configuration) { super(configuration); window.capacityPeerConnections.push(this); }
+      };
+    });
+    await viewer.goto(`http://127.0.0.1:${httpPort}`);
+    await viewer.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
+    await viewer.evaluate(async ({ url, token }) => {
+      const room = new window.LivekitClient.Room({ adaptiveStream: false });
+      window.capacityViewerRoom = room;
+      await room.connect(url, token, { autoSubscribe: true });
+    }, { url: url.replace('http:', 'ws:'), token: await viewerToken.toJwt() });
+    report.browserReceiver = { samples: [], errors: 0 };
+  }
   assert(!cancelled, 'Capacity measurement cancelled');
-  let remaining = attendees - 1, remainingPublishers = publishers - 1;
+  let remaining = attendees - 1 - (viewer ? 1 : 0), remainingPublishers = publishers - 1;
   for (let index = 0; index < shards; index++) {
     const connections = Math.ceil(remaining / (shards - index));
     const videoPublishers = Math.min(remainingPublishers, connections);
@@ -104,6 +133,30 @@ try {
       const processes = (await Promise.all(generators.map(generator => generator.pid ? sampleProcess(generator.pid) : null))).filter(Boolean);
       const generator = processes.length ? { cpuPercent: processes.reduce((sum, process) => sum + (process.cpuPercent ?? 0), 0), rssBytes: processes.reduce((sum, process) => sum + process.rssBytes, 0), fileDescriptors: processes.reduce((sum, process) => sum + process.fileDescriptors, 0) } : null;
       const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator };
+      if (report.samples.length % 5 === 0) {
+        try { report.sfuTransport.after = await scrape(); } catch { report.sfuTransport.scrapeErrors++; }
+        if (viewer) {
+          try {
+            const stats = await viewer.evaluate(async () => {
+              const totals = { inboundTracks: 0, packetsReceived: 0, packetsLost: 0, bytesReceived: 0, framesDecoded: 0, jitterSum: 0 };
+              for (const connection of window.capacityPeerConnections) {
+                if (connection.connectionState !== 'connected') continue;
+                for (const entry of (await connection.getStats()).values()) {
+                  if (entry.type !== 'inbound-rtp' || entry.isRemote) continue;
+                  totals.inboundTracks++;
+                  totals.packetsReceived += entry.packetsReceived ?? 0;
+                  totals.packetsLost += entry.packetsLost ?? 0;
+                  totals.bytesReceived += entry.bytesReceived ?? 0;
+                  totals.framesDecoded += entry.framesDecoded ?? 0;
+                  totals.jitterSum += entry.jitter ?? 0;
+                }
+              }
+              return totals;
+            });
+            report.browserReceiver.samples.push({ elapsedSeconds: observation.elapsedSeconds, ...stats });
+          } catch { report.browserReceiver.errors++; }
+        }
+      }
       peakParticipants = Math.max(peakParticipants, active.length);
       if (steadyAt && Date.now() - steadyAt > 2000 && Date.now() - steadyAt < (seconds - 2) * 1000) {
         steadySamples++;
@@ -118,6 +171,7 @@ try {
   clearTimeout(deadline);
   finished = true;
   await monitor;
+  report.sfuTransport.after = await scrape();
   const results = await Promise.all(generators.map(generator => generator.finish()));
   const summaries = results.map(result => result.summary);
   const complete = summaries.every(Boolean);
@@ -126,7 +180,7 @@ try {
   const rows = results.reduce((sum, result) => sum + result.trackRows, 0);
   report.result = { exit: exits.every(exit => exit === 0) ? 0 : (exits.find(exit => exit !== 0) ?? -1), peakParticipants, steadySamples, steadyFailures, inventoryErrors,
     receivedTracks: complete ? summaries.reduce((sum, summary) => sum + summary.tracks, 0) : null,
-    expectedReceivedTracks: (publishers * 2 + 1) * (attendees - publishers),
+    expectedReceivedTracks: (publishers * 2 + 1) * (attendees - publishers - (viewer ? 1 : 0)),
     generatorExpectedTracks: complete ? summaries.reduce((sum, summary) => sum + summary.expected, 0) : null,
     aggregateBitrate: complete ? summaries.map(summary => summary.bitrate).join(' + ') : null,
     receivedPackets: packets, droppedPackets: dropped,
@@ -134,7 +188,8 @@ try {
     subscriberErrors: complete ? summaries.reduce((sum, summary) => sum + summary.errors, 0) : null,
     emptyTracks: results.reduce((sum, result) => sum + result.emptyTracks, 0), parsedTrackRows: rows, generatorResults: results,
   };
-  report.passed = !cancelled && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
+  const browserMeasured = !viewer || (report.browserReceiver.errors === 0 && report.browserReceiver.samples.some(sample => sample.inboundTracks >= publishers * 2 + 1 && sample.packetsReceived > 0));
+  report.passed = !cancelled && browserMeasured && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
 } catch (error) {
   await writeFile(resolve(directory, 'failure.log'), String(error?.stack ?? error).slice(0, 16000), { mode: 0o600 });
   report.failure = 'Benchmark setup or measurement failed; inspect private artifacts without publishing credentials or candidate addresses.';

@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "startedAt": "2026-12-10T23:33:54.247Z",
+  "finishedAt": "2026-12-10T23:34:29.669Z",
+  "originalReportSha256": "cbd0680ea11491e266ef86e787382957dcd8ca854d9e834c3bbbde15e580355d",
+  "host": {
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+    "visibleCpus": 24,
+    "availableCpus": 24,
+    "totalMemoryBytes": 33316163584,
+    "freeMemoryBytes": 27223789568,
+    "node": "v24.23.0",
+    "sameHostGenerator": true
+  },
+  "scenario": {
+    "attendees": 100,
+    "publishers": 12,
+    "subscribers": 88,
+    "cameraTracks": 12,
+    "microphoneTracks": 12,
+    "screenTracks": 1,
+    "steadySeconds": 20,
+    "rampPerSecond": 10,
+    "generatorShards": 1,
+    "udpBatchSize": 0,
+    "udpBatchFlushMs": 0,
+    "cameraLayout": "4x4",
+    "videoCodec": "h264",
+    "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+  },
+  "tools": {
+    "livekit": "1.13.11",
+    "cli": "2.20.2"
+  },
+  "resourceTargets": {
+    "sfuGoMemory": "8GiB",
+    "generatorGoMemory": "4GiB",
+    "goSfuProcessors": 24,
+    "goProcessorsPerGenerator": 24
+  },
+  "sfuGc": {
+    "collections": 23,
+    "cumulativeCpuPercent": 0,
+    "peakLiveHeapMiB": 412,
+    "lastHeapGoalMiB": 767
+  },
+  "sfuTransport": {
+    "before": {},
+    "after": {
+      "livekit_nack_total:outgoing:all:all": 188854,
+      "livekit_node_packet_total:all:all:dropped": 0,
+      "livekit_node_packet_total:all:all:all": 0,
+      "livekit_packet_total:incoming:initial:all": 89062,
+      "livekit_packet_total:outgoing:initial:all": 1786508,
+      "livekit_pli_total:incoming:all:all": 527,
+      "livekit_pli_total:outgoing:all:all": 8428
+    },
+    "scrapeErrors": 0
+  },
+  "resources": {
+    "sfuPeakCpuPercent": 498.9,
+    "sfuPeakRssBytes": 791330816,
+    "generatorPeakCpuPercent": 474.5,
+    "generatorPeakRssBytes": 884641792
+  },
+  "result": {
+    "exit": 0,
+    "peakParticipants": 100,
+    "steadySamples": 16,
+    "steadyFailures": 0,
+    "inventoryErrors": 0,
+    "receivedTracks": 2200,
+    "expectedReceivedTracks": 2200,
+    "receivedPackets": 902661,
+    "droppedPackets": 6228,
+    "packetLossPercent": 0.6852321900694144,
+    "subscriberErrors": 0,
+    "emptyTracks": 0,
+    "parsedTrackRows": 2200
+  },
+  "passed": true,
+  "cancelled": false
+}
