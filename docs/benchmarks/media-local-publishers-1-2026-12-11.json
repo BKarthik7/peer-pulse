@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "startedAt": "2026-12-11T00:33:26.865Z",
+  "finishedAt": "2026-12-11T00:35:21.984Z",
+  "originalReportSha256": "57112b7cf9d54817ff8864452bb48f3c11450327a4a9390f222ab12912178575",
+  "host": {
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+    "visibleCpus": 24,
+    "availableCpus": 24,
+    "totalMemoryBytes": 33316163584,
+    "freeMemoryBytes": 26130739200,
+    "node": "v24.23.0",
+    "sameHostGenerator": true
+  },
+  "scenario": {
+    "attendees": 500,
+    "publishers": 1,
+    "subscribers": 499,
+    "browserSubscriber": false,
+    "cameraTracks": 1,
+    "microphoneTracks": 1,
+    "screenTracks": 1,
+    "steadySeconds": 60,
+    "rampPerSecond": 10,
+    "generatorShards": 1,
+    "udpBatchSize": 0,
+    "udpBatchFlushMs": 0,
+    "cameraLayout": "4x4",
+    "cameraQuality": "high",
+    "browserCamera": {
+      "width": 640,
+      "height": 360,
+      "frameRate": 15
+    },
+    "videoCodec": "h264",
+    "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+  },
+  "tools": {
+    "livekit": "1.13.11",
+    "cli": "2.20.2"
+  },
+  "resourceTargets": {
+    "sfuGoMemory": "8GiB",
+    "generatorGoMemory": "4GiB",
+    "goSfuProcessors": 24,
+    "goProcessorsPerGenerator": 24
+  },
+  "sfuGc": {
+    "collections": 24,
+    "cumulativeCpuPercent": 0,
+    "peakLiveHeapMiB": 707,
+    "lastHeapGoalMiB": 1137
+  },
+  "sfuTransport": {
+    "before": {},
+    "after": {
+      "livekit_node_packet_total:all:all:dropped": 0,
+      "livekit_node_packet_total:all:all:all": 0,
+      "livekit_packet_total:incoming:initial:all": 21377,
+      "livekit_packet_total:outgoing:initial:all": 3465780,
+      "livekit_pli_total:incoming:all:all": 245,
+      "livekit_pli_total:outgoing:all:all": 1497
+    },
+    "scrapeErrors": 0
+  },
+  "hostUdp": {
+    "scope": "host-wide Linux /proc/net/snmp; may include unrelated UDP traffic",
+    "delta": {
+      "InDatagrams": 4046773,
+      "OutDatagrams": 4040562,
+      "InErrors": 308,
+      "RcvbufErrors": 308,
+      "SndbufErrors": 0,
+      "InCsumErrors": 0,
+      "MemErrors": 0
+    }
+  },
+  "resources": {
+    "sfuPeakCpuPercent": 309.4,
+    "sfuPeakRssBytes": 1442394112,
+    "generatorPeakCpuPercent": 407.1,
+    "generatorPeakRssBytes": 1936949248
+  },
+  "result": {
+    "exit": 0,
+    "peakParticipants": 500,
+    "steadySamples": 54,
+    "steadyFailures": 0,
+    "inventoryErrors": 0,
+    "receivedTracks": 1497,
+    "expectedReceivedTracks": 1497,
+    "receivedPackets": 3436256,
+    "droppedPackets": 0,
+    "packetLossPercent": 0,
+    "subscriberErrors": 0,
+    "emptyTracks": 0,
+    "parsedTrackRows": 1497
+  },
+  "passed": true,
+  "cancelled": false
+}

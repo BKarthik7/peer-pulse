@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "startedAt": "2026-12-11T00:31:05.354Z",
+  "finishedAt": "2026-12-11T00:33:00.144Z",
+  "originalReportSha256": "8a412cf0082485594b71776afec42ff87004e382365bdb47817202427a5ee446",
+  "host": {
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12850HX",
+    "visibleCpus": 24,
+    "availableCpus": 24,
+    "totalMemoryBytes": 33316163584,
+    "freeMemoryBytes": 26390659072,
+    "node": "v24.23.0",
+    "sameHostGenerator": true
+  },
+  "scenario": {
+    "attendees": 500,
+    "publishers": 4,
+    "subscribers": 496,
+    "browserSubscriber": false,
+    "cameraTracks": 4,
+    "microphoneTracks": 4,
+    "screenTracks": 1,
+    "steadySeconds": 60,
+    "rampPerSecond": 10,
+    "generatorShards": 1,
+    "udpBatchSize": 0,
+    "udpBatchFlushMs": 0,
+    "cameraLayout": "4x4",
+    "cameraQuality": "high",
+    "browserCamera": {
+      "width": 640,
+      "height": 360,
+      "frameRate": 15
+    },
+    "videoCodec": "h264",
+    "scope": "isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately"
+  },
+  "tools": {
+    "livekit": "1.13.11",
+    "cli": "2.20.2"
+  },
+  "resourceTargets": {
+    "sfuGoMemory": "8GiB",
+    "generatorGoMemory": "4GiB",
+    "goSfuProcessors": 24,
+    "goProcessorsPerGenerator": 24
+  },
+  "sfuGc": {
+    "collections": 26,
+    "cumulativeCpuPercent": 0,
+    "peakLiveHeapMiB": 1153,
+    "lastHeapGoalMiB": 2165
+  },
+  "sfuTransport": {
+    "before": {},
+    "after": {
+      "livekit_nack_total:outgoing:all:all": 10264184,
+      "livekit_node_packet_total:all:all:dropped": 0,
+      "livekit_node_packet_total:all:all:all": 0,
+      "livekit_packet_loss_total:outgoing:all:all": 1,
+      "livekit_packet_total:incoming:initial:all": 140798,
+      "livekit_packet_total:outgoing:initial:all": 13690434,
+      "livekit_pli_total:incoming:all:all": 1171,
+      "livekit_pli_total:outgoing:all:all": 520825
+    },
+    "scrapeErrors": 0
+  },
+  "hostUdp": {
+    "scope": "host-wide Linux /proc/net/snmp; may include unrelated UDP traffic",
+    "delta": {
+      "InDatagrams": 8222235,
+      "OutDatagrams": 8233959,
+      "InErrors": 549,
+      "RcvbufErrors": 549,
+      "SndbufErrors": 0,
+      "InCsumErrors": 0,
+      "MemErrors": 0
+    }
+  },
+  "resources": {
+    "sfuPeakCpuPercent": 487.1,
+    "sfuPeakRssBytes": 2488479744,
+    "generatorPeakCpuPercent": 566,
+    "generatorPeakRssBytes": 3115438080
+  },
+  "result": {
+    "exit": 0,
+    "peakParticipants": 500,
+    "steadySamples": 54,
+    "steadyFailures": 0,
+    "inventoryErrors": 0,
+    "receivedTracks": 4464,
+    "expectedReceivedTracks": 4464,
+    "receivedPackets": 4307609,
+    "droppedPackets": 708390,
+    "packetLossPercent": 14.122610471014847,
+    "subscriberErrors": 0,
+    "emptyTracks": 0,
+    "parsedTrackRows": 4464
+  },
+  "passed": false,
+  "cancelled": false
+}
