@@ -14,7 +14,7 @@ import { capacityHost, processSampler } from './capacity-metrics.mjs';
 import { parseMediaTransportMetrics } from './media-transport-metrics.mjs';
 import { deltaUdpCounters, readLinuxUdpCounters } from './udp-counters.mjs';
 
-const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'browser-subscriber': { type: 'boolean', default: false } } });
+const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'camera-quality': { type: 'string', default: 'high' }, 'browser-subscriber': { type: 'boolean', default: false } } });
 const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
 assert([attendees, publishers, seconds, ramp, shards].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
 assert(publishers >= 1 && publishers <= 12 && attendees > publishers + (values['browser-subscriber'] ? 1 : 0) && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
@@ -22,13 +22,15 @@ assert(seconds >= 10 && seconds <= 300 && ramp >= 1 && ramp <= 10, 'Use 10–300
 assert(['2GiB', '4GiB', '8GiB'].includes(values['sfu-memory']), 'Use an explicit 2GiB, 4GiB or 8GiB SFU Go memory target');
 assert(shards >= 1 && shards <= 5 && shards < attendees, 'Use 1–5 generator processes');
 assert([0, 16, 32, 64].includes(batchSize), 'Use disabled batching or an explicit batch of 16, 32 or 64 datagrams');
+assert(['low', 'medium', 'high'].includes(values['camera-quality']), 'Use low, medium or high camera quality');
+const browserCamera = values['camera-quality'] === 'low' ? { width: 320, height: 180, frameRate: 10 } : { width: 640, height: 360, frameRate: 15 };
 const cli = resolve('.local/bin/lk');
 assert.equal(execFileSync(cli, ['--version'], { encoding: 'utf8' }).trim(), 'lk version 2.20.2', 'Install the checksum-verified LiveKit CLI 2.20.2');
 assert.equal(execFileSync(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['--version'], { encoding: 'utf8' }).trim(), 'livekit-server version 1.13.11', 'Use the pinned LiveKit 1.13.11 server for reproducible measurements');
 const directory = resolve('.local/capacity', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
 await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
-const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', cameraQuality: values['camera-quality'], browserCamera, videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
 const udpBefore = await readLinuxUdpCounters();
 const sampleProcess = processSampler();
 report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
@@ -76,12 +78,12 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${httpPort}`);
   await page.addScriptTag({ path: resolve('node_modules/livekit-client/dist/livekit-client.umd.js') });
-  await page.evaluate(async ({ url, token }) => {
+  await page.evaluate(async ({ url, token, browserCamera }) => {
     const sdk = window.LivekitClient;
     const room = new sdk.Room();
     window.capacityRoom = room;
     await room.connect(url, token, { autoSubscribe: false });
-    for (const track of await sdk.createLocalTracks({ audio: true, video: { resolution: { width: 640, height: 360, frameRate: 15 } } })) await room.localParticipant.publishTrack(track, { videoCodec: 'h264' });
+    for (const track of await sdk.createLocalTracks({ audio: true, video: { resolution: browserCamera } })) await room.localParticipant.publishTrack(track, { videoCodec: 'h264' });
     const canvas = document.createElement('canvas');
     canvas.width = 1280; canvas.height = 720;
     const context = canvas.getContext('2d');
@@ -93,7 +95,7 @@ try {
     }, 100);
     const track = new sdk.LocalVideoTrack(canvas.captureStream(10).getVideoTracks()[0]);
     await room.localParticipant.publishTrack(track, { source: sdk.Track.Source.ScreenShare, videoCodec: 'h264', simulcast: false, videoEncoding: { maxBitrate: 2_000_000, maxFramerate: 10 } });
-  }, { url: url.replace('http:', 'ws:'), token: await token.toJwt() });
+  }, { url: url.replace('http:', 'ws:'), token: await token.toJwt(), browserCamera });
   let viewer;
   if (values['browser-subscriber']) {
     const viewerToken = new AccessToken(apiKey, apiSecret, { identity: 'capacity-browser-receiver', ttl: '1h' });
@@ -120,7 +122,7 @@ try {
   for (let index = 0; index < shards; index++) {
     const connections = Math.ceil(remaining / (shards - index));
     const videoPublishers = Math.min(remainingPublishers, connections);
-    generators.push(new MediaLoadGenerator({ cli, directory, index, url, room, publishers: videoPublishers, subscribers: connections - videoPublishers, seconds, ramp: ramp / shards, processors: report.resourceTargets.goProcessorsPerGenerator, apiKey, apiSecret }));
+    generators.push(new MediaLoadGenerator({ cli, directory, index, url, room, publishers: videoPublishers, subscribers: connections - videoPublishers, seconds, ramp: ramp / shards, processors: report.resourceTargets.goProcessorsPerGenerator, cameraQuality: values['camera-quality'], apiKey, apiSecret }));
     remaining -= connections; remainingPublishers -= videoPublishers;
   }
   closed = Promise.all(generators.map(generator => generator.exit));

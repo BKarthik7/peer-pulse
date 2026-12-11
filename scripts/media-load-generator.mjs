@@ -18,10 +18,10 @@ export class MediaLoadGenerator {
 
   constructor(options) {
     this.#options = options;
-    const { cli, directory, index, url, room, publishers, subscribers, seconds, ramp, processors, apiKey, apiSecret } = options;
+    const { cli, directory, index, url, room, publishers, subscribers, seconds, ramp, processors, cameraQuality = 'high', apiKey, apiSecret } = options;
     this.#log = createWriteStream(resolve(directory, `generator-${index}.log`), { flags: 'wx', mode: 0o600 });
     this.#log.on('error', () => { this.#failed = true; this.stop(); });
-    this.#child = spawn(cli, ['--legacy-auth', '--config', resolve(directory, 'empty.toml'), '--url', url, 'perf', 'load-test', '--room', room, '--identity-prefix', `capacity-${index}`, '--video-publishers', String(publishers), '--audio-publishers', String(publishers), '--subscribers', String(subscribers), '--duration', `${seconds}s`, '--num-per-second', String(ramp), '--layout', '4x4', '--video-codec', 'h264', '--video-resolution', 'high'], {
+    this.#child = spawn(cli, ['--legacy-auth', '--config', resolve(directory, 'empty.toml'), '--url', url, 'perf', 'load-test', '--room', room, '--identity-prefix', `capacity-${index}`, '--video-publishers', String(publishers), '--audio-publishers', String(publishers), '--subscribers', String(subscribers), '--duration', `${seconds}s`, '--num-per-second', String(ramp), '--layout', '4x4', '--video-codec', 'h264', '--video-resolution', cameraQuality], {
       env: { ...process.env, LIVEKIT_API_KEY: apiKey, LIVEKIT_API_SECRET: apiSecret, LIVEKIT_URL: url, LIVEKIT_LEGACY_AUTH: '1', GOMEMLIMIT: '4GiB', GOMAXPROCS: String(processors), NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     // Parse stdout and stderr separately: interleaving fragments corrupts table rows.
