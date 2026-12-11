@@ -12,6 +12,7 @@ import { freePort, startLiveKit } from '../tests/livekit-server.ts';
 import { MediaLoadGenerator } from './media-load-generator.mjs';
 import { capacityHost, processSampler } from './capacity-metrics.mjs';
 import { parseMediaTransportMetrics } from './media-transport-metrics.mjs';
+import { deltaUdpCounters, readLinuxUdpCounters } from './udp-counters.mjs';
 
 const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'browser-subscriber': { type: 'boolean', default: false } } });
 const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
@@ -28,6 +29,7 @@ const directory = resolve('.local/capacity', `${new Date().toISOString().replace
 await mkdir(directory, { recursive: true, mode: 0o700 });
 await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
 const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const udpBefore = await readLinuxUdpCounters();
 const sampleProcess = processSampler();
 report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
 report.sfuGc = { collections: 0, cumulativeCpuPercent: null, peakLiveHeapMiB: 0, lastHeapGoalMiB: null };
@@ -205,6 +207,7 @@ try {
   process.removeListener('SIGTERM', cancel);
   report.cancelled = cancelled;
   report.finishedAt = new Date().toISOString();
+  report.hostUdp = { scope: 'host-wide Linux /proc/net/snmp; may include unrelated UDP traffic', delta: deltaUdpCounters(udpBefore, await readLinuxUdpCounters()) };
   await writeFile(resolve(directory, 'sfu.log'), sfuDiagnostics, { mode: 0o600 });
   await writeFile(resolve(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
 }

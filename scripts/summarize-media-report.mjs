@@ -25,6 +25,7 @@ const summary = {
   resourceTargets: report.resourceTargets,
   sfuGc: report.sfuGc,
   sfuTransport: report.sfuTransport,
+  hostUdp: report.hostUdp,
   browserReceiver: report.browserReceiver && {
     errors: report.browserReceiver.errors,
     samples: receiverSamples.length,
