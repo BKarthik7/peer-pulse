@@ -24,6 +24,7 @@ const summary = {
   tools: report.tools,
   resourceTargets: report.resourceTargets,
   sfuGc: report.sfuGc,
+  sfuProfile: report.sfuProfile,
   sfuTransport: report.sfuTransport,
   hostUdp: report.hostUdp,
   browserReceiver: report.browserReceiver && {
