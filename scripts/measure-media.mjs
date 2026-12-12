@@ -13,8 +13,9 @@ import { MediaLoadGenerator } from './media-load-generator.mjs';
 import { capacityHost, processSampler } from './capacity-metrics.mjs';
 import { parseMediaTransportMetrics } from './media-transport-metrics.mjs';
 import { deltaUdpCounters, readLinuxUdpCounters } from './udp-counters.mjs';
+import { readProcessUdpQueues } from './udp-socket-queues.mjs';
 
-const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'camera-quality': { type: 'string', default: 'high' }, 'browser-subscriber': { type: 'boolean', default: false }, 'sfu-cpuprofile': { type: 'boolean', default: false } } });
+const { values } = parseArgs({ options: { attendees: { type: 'string', default: '500' }, publishers: { type: 'string', default: '12' }, seconds: { type: 'string', default: '60' }, ramp: { type: 'string', default: '10' }, 'sfu-memory': { type: 'string', default: '8GiB' }, 'generator-shards': { type: 'string', default: '1' }, 'udp-batch-size': { type: 'string', default: '0' }, 'camera-quality': { type: 'string', default: 'high' }, 'browser-subscriber': { type: 'boolean', default: false }, 'sfu-cpuprofile': { type: 'boolean', default: false }, 'socket-queues': { type: 'boolean', default: false } } });
 const attendees = Number(values.attendees), publishers = Number(values.publishers), seconds = Number(values.seconds), ramp = Number(values.ramp), shards = Number(values['generator-shards']), batchSize = Number(values['udp-batch-size']);
 assert([attendees, publishers, seconds, ramp, shards].every(Number.isSafeInteger), 'Benchmark parameters must be integers');
 assert(publishers >= 1 && publishers <= 12 && attendees > publishers + (values['browser-subscriber'] ? 1 : 0) && attendees <= 500, 'Use 1–12 publishers and at most 500 total attendees');
@@ -30,7 +31,8 @@ assert.equal(execFileSync(process.env.LIVEKIT_SERVER_BIN ?? 'livekit-server', ['
 const directory = resolve('.local/capacity', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
 await writeFile(resolve(directory, 'empty.toml'), '', { mode: 0o600 });
-const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], sfuCpuProfile: values['sfu-cpuprofile'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', cameraQuality: values['camera-quality'], browserCamera, videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+const report = { version: 1, startedAt: new Date().toISOString(), host: capacityHost(), scenario: { attendees, publishers, subscribers: attendees - publishers, browserSubscriber: values['browser-subscriber'], sfuCpuProfile: values['sfu-cpuprofile'], socketQueues: values['socket-queues'], cameraTracks: publishers, microphoneTracks: publishers, screenTracks: 1, steadySeconds: seconds, rampPerSecond: ramp, generatorShards: shards, udpBatchSize: batchSize, udpBatchFlushMs: batchSize ? 1 : 0, cameraLayout: '4x4', cameraQuality: values['camera-quality'], browserCamera, videoCodec: 'h264', scope: 'isolated loopback SFU transport; synthetic media; administrative grants; application authorization is tested separately' }, tools: { livekit: '1.13.11', cli: '2.20.2' }, samples: [], passed: false };
+if (values['socket-queues']) report.generatorUdp = { samples: [], errors: 0 };
 const udpBefore = await readLinuxUdpCounters();
 const sampleProcess = processSampler();
 report.resourceTargets = { sfuGoMemory: values['sfu-memory'], generatorGoMemory: '4GiB', goSfuProcessors: report.host.availableCpus, goProcessorsPerGenerator: Math.max(1, Math.floor(report.host.availableCpus / shards)) };
@@ -150,6 +152,12 @@ try {
       const processes = (await Promise.all(generators.map(generator => generator.pid ? sampleProcess(generator.pid) : null))).filter(Boolean);
       const generator = processes.length ? { cpuPercent: processes.reduce((sum, process) => sum + (process.cpuPercent ?? 0), 0), rssBytes: processes.reduce((sum, process) => sum + process.rssBytes, 0), fileDescriptors: processes.reduce((sum, process) => sum + process.fileDescriptors, 0) } : null;
       const observation = { elapsedSeconds: Math.round((Date.now() - Date.parse(report.startedAt)) / 100) / 10, participants: active.length, publishers: active.filter(participant => participant.tracks.length > 0).length, tracks: tracks.length, screens: tracks.filter(track => track.source === TrackSource.SCREEN_SHARE).length, sfu: await sampleProcess(native.pid), generator };
+      if (steadyAt && report.generatorUdp && report.samples.length % 5 === 0) {
+        try {
+          const snapshots = await Promise.all(generators.map(item => readProcessUdpQueues(item.pid)));
+          report.generatorUdp.samples.push({ elapsedSeconds: observation.elapsedSeconds, sockets: snapshots.reduce((sum, item) => sum + item.sockets, 0), queuedSockets: snapshots.reduce((sum, item) => sum + item.queuedSockets, 0), rxQueueBytes: snapshots.reduce((sum, item) => sum + item.rxQueueBytes, 0), peakRxQueueBytes: Math.max(0, ...snapshots.map(item => item.peakRxQueueBytes)), socketDrops: snapshots.reduce((sum, item) => sum + item.socketDrops, 0) });
+        } catch { report.generatorUdp.errors++; }
+      }
       if (report.samples.length % 5 === 0) {
         try { report.sfuTransport.after = await scrape(); } catch { report.sfuTransport.scrapeErrors++; }
         if (viewer) {
@@ -207,7 +215,7 @@ try {
     emptyTracks: results.reduce((sum, result) => sum + result.emptyTracks, 0), parsedTrackRows: rows, generatorResults: results,
   };
   const browserMeasured = !viewer || (report.browserReceiver.errors === 0 && report.browserReceiver.samples.some(sample => sample.inboundTracks >= publishers * 2 + 1 && sample.packetsReceived > 0));
-  report.passed = !cancelled && (!values['sfu-cpuprofile'] || report.sfuProfile?.captured) && browserMeasured && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
+  report.passed = !cancelled && (!values['sfu-cpuprofile'] || report.sfuProfile?.captured) && (!report.generatorUdp || report.generatorUdp.samples.length >= 2) && browserMeasured && !results.some(result => result.loggingFailed) && exits.every(exit => exit === 0) && peakParticipants === attendees && steadySamples >= 3 && steadyFailures === 0 && inventoryErrors === 0 && complete && report.result.receivedTracks === report.result.expectedReceivedTracks && rows === report.result.receivedTracks && report.result.emptyTracks === 0 && report.result.packetLossPercent <= 1 && report.result.subscriberErrors === 0;
 } catch (error) {
   await writeFile(resolve(directory, 'failure.log'), String(error?.stack ?? error).slice(0, 16000), { mode: 0o600 });
   report.failure = 'Benchmark setup or measurement failed; inspect private artifacts without publishing credentials or candidate addresses.';
