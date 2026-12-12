@@ -27,6 +27,15 @@ const summary = {
   sfuProfile: report.sfuProfile,
   sfuTransport: report.sfuTransport,
   hostUdp: report.hostUdp,
+  generatorUdp: report.generatorUdp && {
+    samples: report.generatorUdp.samples.length,
+    errors: report.generatorUdp.errors,
+    peakSockets: Math.max(0, ...report.generatorUdp.samples.map(sample => sample.sockets)),
+    peakQueuedSockets: Math.max(0, ...report.generatorUdp.samples.map(sample => sample.queuedSockets)),
+    peakRxQueueBytes: Math.max(0, ...report.generatorUdp.samples.map(sample => sample.rxQueueBytes)),
+    peakSingleSocketRxQueueBytes: Math.max(0, ...report.generatorUdp.samples.map(sample => sample.peakRxQueueBytes)),
+    peakSocketDrops: Math.max(0, ...report.generatorUdp.samples.map(sample => sample.socketDrops)),
+  },
   browserReceiver: report.browserReceiver && {
     errors: report.browserReceiver.errors,
     samples: receiverSamples.length,
