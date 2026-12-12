@@ -57,7 +57,6 @@ function ClassesHome() {
                 const created = await api.post<AcademicClassView>('classes', { id, ...body });
                 setName('');
                 setTerm('');
-                classes.reload();
                 navigate(`/t/${encodeURIComponent(institution.slug)}/classes/${created.id}`);
               });
             }}
@@ -181,7 +180,6 @@ function ProjectsPanel({ classId }: { classId: string }) {
                 });
                 setTitle('');
                 setDescription('');
-                projects.reload();
                 navigate(`/t/${encodeURIComponent(institution.slug)}/projects/${project.id}`);
               });
             }}

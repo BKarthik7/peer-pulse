@@ -18,9 +18,10 @@ export function useData<T>(
     previousDependencies.current = dependencies;
     setLoading(true);
     setError('');
-    void load(controller.signal)
+    // StrictMode can tear down an effect before its first request begins.
+    void Promise.resolve().then(() => controller.signal.aborted ? undefined : load(controller.signal))
       .then((value) => {
-        if (!controller.signal.aborted) setData(value);
+        if (!controller.signal.aborted) setData(value as T);
       })
       .catch((failure) => {
         if (!controller.signal.aborted) setError(describeError(failure));

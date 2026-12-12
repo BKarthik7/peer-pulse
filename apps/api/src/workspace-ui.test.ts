@@ -140,7 +140,7 @@ async function pageFor(user?: keyof EvaluationFixture['users'], browser = 0) {
     ]);
   }
   const page = await context.newPage();
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
   await page.addInitScript(() => {
     const screen = navigator.mediaDevices?.getDisplayMedia?.bind(navigator.mediaDevices);
     const devices = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
