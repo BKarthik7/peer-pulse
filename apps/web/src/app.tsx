@@ -1,23 +1,21 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import type { InstitutionView, LoginSessionView } from '@peer-pulse/contracts';
+import type { InstitutionView, LoginSessionView, ProjectView } from '@peer-pulse/contracts';
 import { ApiRequestError } from './api-request-error';
 import { describeError, readJson, TenantApi } from './tenant-api';
-import { WorkspaceContext, roleName } from './workspace-context';
-import { Field, Notice } from './ui';
-import { useAction } from './hooks';
+import { WorkspaceContext, roleName, useWorkspace } from './workspace-context';
+import { Empty, Field, LoadState, Notice } from './ui';
+import { useAction, useData } from './hooks';
 import { AcademicWorkspace } from './academic-workspace';
 import { MembersPanel } from './members-panel';
+import { ProjectPanel } from './project-panel';
+import { RouteLink, useRoute, type WorkspaceRoute } from './routes';
 const SessionPage = lazy(() =>
   import('./session-page').then((module) => ({ default: module.SessionPage })),
 );
 
 export function App() {
-  const route = /^\/t\/([^/]+)(?:\/sessions\/([a-f0-9-]+))?\/?$/i.exec(location.pathname);
-  let slug = '';
-  try {
-    slug = route ? decodeURIComponent(route[1]!) : '';
-  } catch {}
-  return slug ? <Institution key={slug} slug={slug} sessionId={route?.[2]} /> : <Welcome />;
+  const route = useRoute();
+  return route ? <Institution key={route.slug} route={route} /> : <Welcome />;
 }
 
 function Welcome() {
@@ -75,7 +73,8 @@ function Welcome() {
   );
 }
 
-function Institution({ slug, sessionId }: { slug: string; sessionId?: string }) {
+function Institution({ route }: { route: WorkspaceRoute }) {
+  const { slug } = route;
   const [institution, setInstitution] = useState<InstitutionView>();
   const [login, setLogin] = useState<LoginSessionView>();
   const [loading, setLoading] = useState(true);
@@ -115,7 +114,7 @@ function Institution({ slug, sessionId }: { slug: string; sessionId?: string }) 
         key={login.sessionId}
         institution={institution}
         initialLogin={login}
-        sessionId={sessionId}
+        route={route}
         ended={() => setLogin(undefined)}
       />
     );
@@ -134,7 +133,7 @@ function Institution({ slug, sessionId }: { slug: string; sessionId?: string }) 
             <p>Sign in with your institution account to continue.</p>
             <a
               className="button"
-              href={`/auth/${encodeURIComponent(slug)}/start${sessionId ? `?returnTo=${encodeURIComponent(`/t/${slug}/sessions/${sessionId}`)}` : ''}`}
+              href={`/auth/${encodeURIComponent(slug)}/start${route.kind !== 'home' && route.kind !== 'missing' ? `?returnTo=${encodeURIComponent(location.pathname)}` : ''}`}
             >
               Sign in with institution <span aria-hidden="true">→</span>
             </a>
@@ -151,16 +150,15 @@ function Institution({ slug, sessionId }: { slug: string; sessionId?: string }) 
 function SignedIn({
   institution,
   initialLogin,
-  sessionId,
+  route,
   ended,
 }: {
   institution: InstitutionView;
   initialLogin: LoginSessionView;
-  sessionId?: string;
+  route: WorkspaceRoute;
   ended: () => void;
 }) {
   const [login, setLogin] = useState(initialLogin);
-  const [tab, setTab] = useState<'classes' | 'members'>('classes');
   const [authError, setAuthError] = useState('');
   const action = useAction();
   const api = useMemo(
@@ -201,10 +199,10 @@ function SignedIn({
     <WorkspaceContext.Provider value={{ institution, login, api }}>
       <div className="app-shell">
         <header className="app-header">
-          <a className="brand" href={`/t/${encodeURIComponent(institution.slug)}`}>
+          <RouteLink className="brand" href={`/t/${encodeURIComponent(institution.slug)}`}>
             Peer<span>Pulse</span>
             <i aria-hidden="true">↗</i>
-          </a>
+          </RouteLink>
           <div className="institution-name">{institution.name}</div>
           <div className="account">
             <div>
@@ -226,39 +224,35 @@ function SignedIn({
           </div>
         </header>
         <nav className="workspace-nav" aria-label="Workspace">
-          <a
+          <RouteLink
             href={`/t/${encodeURIComponent(institution.slug)}`}
-            aria-current={!sessionId && tab === 'classes' ? 'page' : undefined}
-            onClick={(event) => {
-              if (!sessionId) {
-                event.preventDefault();
-                setTab('classes');
-              }
-            }}
+            aria-current={route.kind === 'home' || route.kind === 'class' || route.kind === 'project' ? 'page' : undefined}
           >
             Classes
-          </a>
-          {staff && !sessionId && (
-            <button
-              aria-current={tab === 'members' ? 'page' : undefined}
-              onClick={() => setTab('members')}
-            >
+          </RouteLink>
+          {staff && (
+            <RouteLink href={`/t/${encodeURIComponent(institution.slug)}/people`}
+              aria-current={route.kind === 'people' ? 'page' : undefined}>
               People & access
-            </button>
+            </RouteLink>
           )}
           <a href="/">Switch institution</a>
         </nav>
         <main className="workspace-main">
           <Notice error={authError || action.error} />
           <div key={login.principal.role}>
-            {sessionId ? (
+            {route.kind === 'session' ? (
               <Suspense fallback={<p role="status">Opening your session…</p>}>
-                <SessionPage sessionId={sessionId} />
+                <SessionPage sessionId={route.id} />
               </Suspense>
-            ) : staff && tab === 'members' ? (
+            ) : route.kind === 'people' && staff ? (
               <MembersPanel />
+            ) : route.kind === 'project' ? (
+              <ProjectRoute key={route.id} route={route} />
+            ) : route.kind === 'home' || route.kind === 'class' ? (
+              <AcademicWorkspace route={route} />
             ) : (
-              <AcademicWorkspace />
+              <Empty>This page is unavailable. Return to your classes.</Empty>
             )}
           </div>
         </main>
@@ -266,4 +260,13 @@ function SignedIn({
       </div>
     </WorkspaceContext.Provider>
   );
+}
+
+function ProjectRoute({ route }: { route: Extract<WorkspaceRoute, { kind: 'project' }> }) {
+  const { api } = useWorkspace();
+  const project = useData((signal) => api.get<ProjectView>(`projects/${route.id}`, signal), [api, route.id]);
+  return <>
+    <LoadState {...project} retry={project.reload} />
+    {project.data && !project.error && <ProjectPanel project={project.data} section={route.section} />}
+  </>;
 }
