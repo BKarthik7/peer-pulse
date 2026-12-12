@@ -9,8 +9,13 @@ export function useData<T>(
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  const previousDependencies = useRef<DependencyList | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    const previous = previousDependencies.current;
+    if (!previous || previous.length !== dependencies.length ||
+      dependencies.some((value, index) => !Object.is(value, previous[index]))) setData(undefined);
+    previousDependencies.current = dependencies;
     setLoading(true);
     setError('');
     void load(controller.signal)
