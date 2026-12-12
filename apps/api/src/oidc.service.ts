@@ -26,6 +26,18 @@ export class OidcService {
     return { id: tenant.id, name: tenant.name, slug: tenant.slug };
   }
 
+  async logoutUrl(slug: string): Promise<string | null> {
+    const tenant = await this.tenant(slug);
+    const provider = await this.provider(tenant);
+    const endpoint = provider.serverMetadata().end_session_endpoint;
+    if (!endpoint) return null;
+    const url = this.trustedUrl(endpoint);
+    url.searchParams.set('client_id', tenant.oidcClientId);
+    url.searchParams.set('post_logout_redirect_uri',
+      `${this.config.publicUrl}/t/${encodeURIComponent(slug)}?signedOut=1`);
+    return url.href;
+  }
+
   cookieName(state: string): string {
     return `${this.config.production ? '__Host-' : ''}pp-oidc-${hashToken(state).slice(0, 16)}`;
   }

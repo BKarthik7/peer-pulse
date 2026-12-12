@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Module, Param, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, HttpCode, Inject, Module, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { parseCookie } from 'cookie';
 import type { Request, Response } from 'express';
 import { OidcService } from './oidc.service.js';
@@ -45,6 +45,20 @@ export class AuthController {
       httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/', expires: session.expiresAt,
     });
     response.redirect(returnPath);
+  }
+
+  @Post('auth/:slug/logout')
+  @HttpCode(200)
+  async logout(@Param('slug') slug: string, @Req() request: Request, @Res() response: Response): Promise<void> {
+    const tenant = await this.oidc.describeTenant(slug);
+    const token = this.sessions.tokenFromCookies(tenant.id, request.headers.cookie);
+    await this.sessions.logout(tenant.id, token, request.get('x-csrf-token'), request.get('origin'));
+    response.clearCookie(this.sessions.cookieName(tenant.id), {
+      httpOnly: true, secure: this.config.production, sameSite: 'lax', path: '/',
+    });
+    let logoutUrl: string | null = null;
+    try { logoutUrl = await this.oidc.logoutUrl(slug); } catch { /* Local revocation still succeeds. */ }
+    response.json({ logoutUrl });
   }
 }
 

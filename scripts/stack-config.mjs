@@ -135,7 +135,10 @@ for (const tenant of state.tenants) {
         fullScopeAllowed: false,
         redirectUris: [`${state.publicUrl}/auth/${tenant.slug}/callback`],
         webOrigins: [state.publicUrl],
-        attributes: { 'pkce.code.challenge.method': 'S256' },
+        attributes: {
+          'pkce.code.challenge.method': 'S256',
+          'post.logout.redirect.uris': `${state.publicUrl}/t/${tenant.slug}?signedOut=1`,
+        },
       },
     ],
     users: tenant.users.map((user) => ({
