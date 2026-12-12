@@ -32,7 +32,6 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
   const [copied, setCopied] = useState(false);
   const client = useRef<LiveSessionClient | undefined>(undefined);
   const clockOffset = useRef(Date.parse(initial.serverTime) - Date.now());
-  const [now, setNow] = useState(Date.now());
   const teams = useData(
     (signal) => api.get<TeamView[]>(`projects/${initial.projectId}/teams`, signal),
     [api, initial.projectId],
@@ -52,7 +51,6 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
   }, [initial]);
   useEffect(() => {
     let mounted = true;
-    const timer = setInterval(() => setNow(Date.now()), 500);
     const live = new LiveSessionClient(
       {
         url: location.origin,
@@ -85,7 +83,6 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
     });
     return () => {
       mounted = false;
-      clearInterval(timer);
       live.close();
       client.current = undefined;
     };
@@ -99,9 +96,6 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
   const firstQueued = snapshot.rounds.find((round) => round.status === 'queued');
   const deadline =
     active?.status === 'evaluating' ? active.evaluationDeadline : active?.presentationDeadline;
-  const remaining = deadline
-    ? Math.max(0, Math.ceil((Date.parse(deadline) - now - clockOffset.current) / 1000))
-    : null;
   const [resultRoundId, setResultRoundId] = useState('');
   useEffect(() => {
     if (!resultRoundId && feedbackRound) setResultRoundId(feedbackRound.id);
@@ -185,14 +179,7 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
                     : 'Get ready for your next perspective.'}
               </h3>
             </div>
-            {remaining !== null && (
-              <div className="countdown" aria-label="Time remaining" role="timer">
-                {Math.floor(remaining / 60)
-                  .toString()
-                  .padStart(2, '0')}
-                :{(remaining % 60).toString().padStart(2, '0')}
-              </div>
-            )}
+            {deadline && <Countdown deadline={deadline} clockOffset={clockOffset.current} />}
           </div>
           {host && (
             <section className="card host-controls">
@@ -228,7 +215,6 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
             <Suspense fallback={<p role="status">Preparing session media…</p>}>
               <LiveRoom
                 sessionId={snapshot.id}
-                revision={snapshot.revision}
                 live={snapshot.status === 'live'}
                 eligible={host || !!active?.presenterIds.includes(login.principal.userId)}
                 host={host}
@@ -343,11 +329,11 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
             )}
           </section>
           {!host && feedbackRound && (
-            <EvaluationPanel
+            <TimedEvaluation
               key={feedbackRound.id}
               sessionId={snapshot.id}
               round={feedbackRound}
-              expired={feedbackRound.status === 'evaluating' && remaining === 0}
+              clockOffset={clockOffset.current}
             />
           )}
           {host && snapshot.rounds.some((round) => round.rubricVersionId) && (
@@ -375,5 +361,51 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
         </>
       )}
     </>
+  );
+}
+
+function useRemaining(deadline: string | null | undefined, clockOffset: number) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!deadline) return;
+    const target = Date.parse(deadline) - clockOffset;
+    if (target <= Date.now()) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= target) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline, clockOffset]);
+  return deadline
+    ? Math.max(0, Math.ceil((Date.parse(deadline) - now - clockOffset) / 1000))
+    : null;
+}
+
+function Countdown({ deadline, clockOffset }: { deadline: string; clockOffset: number }) {
+  const remaining = useRemaining(deadline, clockOffset) ?? 0;
+  return (
+    <div className="countdown" aria-label="Time remaining" role="timer">
+      {Math.floor(remaining / 60).toString().padStart(2, '0')}:
+      {(remaining % 60).toString().padStart(2, '0')}
+    </div>
+  );
+}
+
+function TimedEvaluation({
+  sessionId,
+  round,
+  clockOffset,
+}: {
+  sessionId: string;
+  round: MeetingSnapshotView['rounds'][number];
+  clockOffset: number;
+}) {
+  const remaining = useRemaining(round.status === 'evaluating' ? round.evaluationDeadline : null, clockOffset);
+  return (
+    <EvaluationPanel
+      sessionId={sessionId}
+      round={round}
+      expired={round.status === 'evaluating' && remaining === 0}
+    />
   );
 }
