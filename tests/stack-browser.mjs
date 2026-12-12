@@ -155,7 +155,12 @@ try {
   await teacher.getByLabel('Class name', { exact: true }).fill('Self-hosted class');
   await teacher.getByLabel('Term', { exact: true }).fill('Local evaluation');
   await teacher.getByRole('button', { name: 'Create class', exact: true }).click();
-  await teacher.getByRole('button', { name: 'Roster', exact: true }).click();
+  await teacher.waitForURL(/\/classes\/[a-f0-9-]+$/);
+  const classPath = new URL(teacher.url()).pathname;
+  await teacher.reload();
+  await expect(teacher.getByRole('heading', { name: 'Self-hosted class' })).toBeVisible();
+  assert.equal(new URL(teacher.url()).pathname, classPath);
+  await teacher.getByRole('link', { name: 'Roster', exact: true }).click();
   await teacher.locator('summary').filter({ hasText: 'Import students from CSV' }).click();
   const roster = tenant.users.filter((user) => ['presenter', 'peer1'].includes(user.username));
   await teacher
@@ -167,21 +172,26 @@ try {
   await teacher.getByRole('button', { name: 'Preview import' }).click();
   await teacher.getByRole('button', { name: 'Import checked roster' }).click();
   await expect(teacher.getByText('Imported 2 students.')).toBeVisible();
-  await teacher.getByRole('button', { name: 'Projects', exact: true }).click();
+  await teacher.getByRole('link', { name: 'Projects', exact: true }).click();
   await teacher.locator('summary').filter({ hasText: 'Create a project' }).click();
   await teacher.getByLabel('Project title').fill('Self-hosted project');
   await teacher.getByRole('button', { name: 'Create project', exact: true }).click();
-  await teacher.getByRole('button', { name: 'Teams', exact: true }).click();
+  await teacher.waitForURL(/\/projects\/[a-f0-9-]+$/);
+  const projectPath = new URL(teacher.url()).pathname;
+  await teacher.getByRole('link', { name: 'Teams', exact: true }).click();
+  await teacher.goBack();
+  assert.equal(new URL(teacher.url()).pathname, projectPath);
+  await teacher.goForward();
   await teacher.getByLabel('Team name', { exact: true }).fill('Presenting team');
   await teacher.getByLabel('Presenter', { exact: true }).check();
   await teacher.getByRole('button', { name: 'Create team', exact: true }).click();
   await expect(
     teacher.getByRole('heading', { name: 'Presenting team', exact: true }),
   ).toBeVisible();
-  await teacher.getByRole('button', { name: 'Rubric', exact: true }).click();
+  await teacher.getByRole('link', { name: 'Rubric', exact: true }).click();
   await teacher.getByRole('button', { name: 'Publish rubric version' }).click();
   await expect(teacher.getByText('Published rubric version 1.')).toBeVisible();
-  await teacher.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await teacher.getByRole('link', { name: 'Sessions', exact: true }).click();
   await teacher.getByLabel('New session title').fill('Self-hosted presentation');
   await teacher.getByRole('button', { name: 'Create session', exact: true }).click();
   await expect(

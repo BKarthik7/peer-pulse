@@ -182,7 +182,12 @@ it('completes staff setup, presentation, peer evaluation and staff export', asyn
   await teacher.getByLabel('Class name', { exact: true }).fill('UI Systems');
   await teacher.getByLabel('Term', { exact: true }).fill('2026');
   await teacher.getByRole('button', { name: 'Create class', exact: true }).click();
-  await teacher.getByRole('button', { name: 'Roster', exact: true }).click();
+  await teacher.waitForURL(/\/classes\/[a-f0-9-]+$/);
+  const classUrl = teacher.url();
+  await teacher.reload();
+  await browserExpect(teacher.getByRole('heading', { name: 'UI Systems' })).toBeVisible();
+  expect(teacher.url()).toBe(classUrl);
+  await teacher.getByRole('link', { name: 'Roster', exact: true }).click();
   await teacher.locator('summary').filter({ hasText: 'Import students from CSV' }).click();
   await teacher
     .getByLabel('Roster CSV', { exact: true })
@@ -191,22 +196,27 @@ it('completes staff setup, presentation, peer evaluation and staff export', asyn
   await browserExpect(teacher.getByText('2 rows checked')).toBeVisible();
   await teacher.getByRole('button', { name: 'Import checked roster' }).click();
   await browserExpect(teacher.getByText('Imported 2 students.')).toBeVisible();
-  await teacher.getByRole('button', { name: 'Projects', exact: true }).click();
+  await teacher.getByRole('link', { name: 'Projects', exact: true }).click();
   await teacher.locator('summary').filter({ hasText: 'Create a project' }).click();
   await teacher.getByLabel('Project title', { exact: true }).fill('UI Project');
   await teacher.getByRole('button', { name: 'Create project', exact: true }).click();
-  await teacher.getByRole('button', { name: 'Teams', exact: true }).click();
+  await teacher.waitForURL(/\/projects\/[a-f0-9-]+$/);
+  const projectUrl = teacher.url();
+  await teacher.getByRole('link', { name: 'Teams', exact: true }).click();
+  await teacher.goBack();
+  expect(teacher.url()).toBe(projectUrl);
+  await teacher.goForward();
   await teacher.getByLabel('Team name', { exact: true }).fill('UI presenters');
   await teacher.getByLabel('presenter', { exact: true }).check();
   await teacher.getByRole('button', { name: 'Create team', exact: true }).click();
   await browserExpect(
     teacher.getByRole('heading', { name: 'UI presenters', exact: true }),
   ).toBeVisible();
-  await teacher.getByRole('button', { name: 'Rubric', exact: true }).click();
+  await teacher.getByRole('link', { name: 'Rubric', exact: true }).click();
   await teacher.getByLabel('Rubric title').fill('UI feedback');
   await teacher.getByRole('button', { name: 'Publish rubric version' }).click();
   await browserExpect(teacher.getByText('Published rubric version 1.')).toBeVisible();
-  await teacher.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await teacher.getByRole('link', { name: 'Sessions', exact: true }).click();
   await teacher.getByLabel('New session title').fill('UI presentation');
   await teacher.getByRole('button', { name: 'Create session', exact: true }).click();
   await browserExpect(
@@ -301,7 +311,7 @@ it('publishes explicit camera capture to another browser and stops capture on le
 it('manages institution roles and teacher assignment while preserving the last administrator', async () => {
   const admin = await pageFor('admin');
   await admin.goto(home());
-  await admin.getByRole('button', { name: 'People & access' }).click();
+  await admin.getByRole('link', { name: 'People & access' }).click();
   await admin.getByRole('button', { name: 'Suspend admin', exact: true }).click();
   await browserExpect(admin.getByRole('alert')).toContainText('retain an active administrator');
   await admin.getByLabel('Role for late', { exact: true }).selectOption('teacher');
@@ -313,7 +323,7 @@ it('manages institution roles and teacher assignment while preserving the last a
   await admin.getByLabel('Class name', { exact: true }).fill('Admin class');
   await admin.getByLabel('Term', { exact: true }).fill('2026');
   await admin.getByRole('button', { name: 'Create class', exact: true }).click();
-  await admin.getByRole('button', { name: 'Teachers', exact: true }).click();
+  await admin.getByRole('link', { name: 'Teachers', exact: true }).click();
   await admin.getByLabel('Assign a teacher').selectOption({ label: 'unassigned' });
   await admin.getByRole('button', { name: 'Assign teacher', exact: true }).click();
   await browserExpect(
