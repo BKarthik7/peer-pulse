@@ -48,7 +48,7 @@ jobs:
           LIVEKIT_SERVER_BIN: ${{ github.workspace }}/.local/livekit/livekit-server
         run: |
           set +e
-          npm run capacity:media -- --attendees 500 --publishers 12 --seconds 60 --sfu-memory 4GiB > .local/media-500.log 2>&1
+          npm run capacity:media -- --attendees 500 --publishers 12 --seconds 60 --sfu-memory 4GiB --socket-queues > .local/media-500.log 2>&1
           measurement_exit=$?
           set -e
           python3 - <<'PY'

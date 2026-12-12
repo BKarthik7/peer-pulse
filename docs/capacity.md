@@ -111,6 +111,8 @@ The [500/12 profiled run](benchmarks/media-local-sfu-profile-500-2026-12-12.json
 
 ## Limits of the media measurement
 
+The optional `--socket-queues` diagnostic samples only the load generator's own UDP socket inodes during steady load. It reads Linux receive-queue bytes and cumulative socket drops every five seconds, then publishes aggregate peaks without addresses or ports. A zero sampled queue does not exclude a short burst between samples, and kernel socket drops do not count all receiver-side RTP or sample-builder losses. The 20-attendee smoke run passed with 342 generator UDP sockets, no queued bytes in two samples, no socket drops, and 0% CLI-estimated loss. The opt-in GitHub media stress workflow now enables this diagnostic for its 500/12 run; the full-scale result is pending.
+
 This tests SFU transport with administrative grants and synthetic media on one host. It does not measure 500 application sign-ins, tenant authorization requests, UI rendering, WAN conditions, TURN/TLS overhead, or end-to-end audio/video latency. Browser acceptance covers actual application authorization and screen playback separately. Packet loss here is the pinned generator's sample-builder estimate, rather than an independent packet capture.
 
 The default local Helm SFU has a two-CPU/1GiB limit. Native host measurements do not certify that smaller deployment profile. A production capacity claim requires appropriate dedicated server/generator hardware, representative content and network conditions, and repeated steady runs. A room remains on one media node; adding API or SFU replicas alone does not distribute that room's media load.
