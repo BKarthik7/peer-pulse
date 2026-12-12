@@ -85,6 +85,7 @@ export function secretManifests(state, settings, files, certificate, privateKey)
     for (const client of realm.clients) {
       client.redirectUris = [`${publicUrl}/auth/${realm.realm}/callback`];
       client.webOrigins = [publicUrl];
+      client.attributes['post.logout.redirect.uris'] = `${publicUrl}/t/${realm.realm}?signedOut=1`;
     }
     realms[name] = JSON.stringify(realm);
   }
