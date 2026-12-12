@@ -79,6 +79,7 @@ function Institution({ route }: { route: WorkspaceRoute }) {
   const [login, setLogin] = useState<LoginSessionView>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [logoutMessage, setLogoutMessage] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
@@ -115,7 +116,10 @@ function Institution({ route }: { route: WorkspaceRoute }) {
         institution={institution}
         initialLogin={login}
         route={route}
-        ended={() => setLogin(undefined)}
+        ended={(message) => {
+          setLogin(undefined);
+          setLogoutMessage(message ?? '');
+        }}
       />
     );
   return (
@@ -128,6 +132,8 @@ function Institution({ route }: { route: WorkspaceRoute }) {
         <h1>{institution?.name ?? 'Find your place'}</h1>
         {loading && <p role="status">Opening your workspace…</p>}
         <Notice error={error} />
+        <Notice>{logoutMessage || (new URLSearchParams(location.search).has('signedOut')
+          ? 'You have signed out of this institution.' : '')}</Notice>
         {institution && !loading && (
           <>
             <p>Sign in with your institution account to continue.</p>
@@ -156,7 +162,7 @@ function SignedIn({
   institution: InstitutionView;
   initialLogin: LoginSessionView;
   route: WorkspaceRoute;
-  ended: () => void;
+  ended: (message?: string) => void;
 }) {
   const [login, setLogin] = useState(initialLogin);
   const [authError, setAuthError] = useState('');
@@ -165,6 +171,18 @@ function SignedIn({
     () => new TenantApi(institution.id, () => initialLogin.csrfToken),
     [institution.id, initialLogin.csrfToken],
   );
+  useEffect(() => {
+    const channel = new BroadcastChannel(`peer-pulse-auth-${institution.id}`);
+    channel.onmessage = (event) => {
+      if (event.data === 'signed-out') ended();
+    };
+    return () => channel.close();
+  }, [institution.id, ended]);
+  const announceSignOut = () => {
+    const channel = new BroadcastChannel(`peer-pulse-auth-${institution.id}`);
+    channel.postMessage('signed-out');
+    channel.close();
+  };
   useEffect(() => {
     const controller = new AbortController();
     let running = false;
@@ -214,8 +232,19 @@ function SignedIn({
               disabled={action.busy}
               onClick={() => {
                 void action.run(async () => {
-                  await api.delete('auth/session');
-                  ended();
+                  let logoutUrl: string | null;
+                  try {
+                    ({ logoutUrl } = await readJson<{ logoutUrl: string | null }>(
+                      `/auth/${encodeURIComponent(institution.slug)}/logout`,
+                      { method: 'POST', headers: { 'x-csrf-token': login.csrfToken } },
+                    ));
+                  } catch (failure) {
+                    if (!(failure instanceof ApiRequestError && failure.status === 401)) throw failure;
+                    logoutUrl = null;
+                  }
+                  announceSignOut();
+                  ended(logoutUrl ? undefined : 'Your PeerPulse session ended. Your institution sign-in may still be active.');
+                  if (logoutUrl) location.assign(logoutUrl);
                 });
               }}
             >

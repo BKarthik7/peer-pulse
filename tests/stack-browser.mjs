@@ -424,6 +424,17 @@ try {
   await teacher.getByRole('button', { name: 'Complete round', exact: true }).click();
   await teacher.getByRole('button', { name: 'Close session', exact: true }).click();
   await expect(teacher.getByText('Session completed', { exact: true })).toBeVisible();
+  const secondTab = await teacher.context().newPage();
+  pages.push(secondTab);
+  await secondTab.goto(`${publicUrl}/t/${tenant.slug}`);
+  await expect(secondTab.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await teacher.getByRole('button', { name: 'Sign out' }).click();
+  await expect(secondTab.getByRole('link', { name: 'Sign in with institution' })).toBeVisible({ timeout: 5000 });
+  await teacher.locator('form.form-actions input[type="submit"]').click();
+  await teacher.waitForURL(`${publicUrl}/t/${tenant.slug}?signedOut=1`);
+  await expect(teacher.getByText('You have signed out of this institution.')).toBeVisible();
+  await teacher.getByRole('link', { name: 'Sign in with institution' }).click();
+  await expect(teacher.locator('#username')).toBeVisible();
   assert.deepEqual(externalRequests, [], 'Application pages must not require external services');
   assert.deepEqual(errors, [], 'Application pages must not throw browser errors');
   console.log(
