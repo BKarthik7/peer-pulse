@@ -385,6 +385,7 @@ input[type='checkbox'] {
   color: var(--ink);
   font-weight: 400;
   min-height: 155px;
+  text-decoration: none;
 }
 .selection-card:hover,
 .selection-card.selected {
@@ -452,6 +453,22 @@ details > form {
   gap: 8px;
   margin-bottom: 24px;
   flex-wrap: wrap;
+}
+.tabs a {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 17px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 650;
+}
+.tabs a.active {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
 }
 .tabs button {
   padding: 9px 17px;

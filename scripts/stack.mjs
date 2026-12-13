@@ -20,4 +20,8 @@ if (result.error)
   process.stderr.write(
     'Docker Engine with Docker Compose is required. Configuration was preserved in .local/stack.\n',
   );
+if (result.status === 0 && process.argv[2] === 'up' && process.argv.includes('--wait')) {
+  const synced = spawnSync(process.execPath, ['scripts/sync-keycloak-logout.mjs'], { stdio: 'inherit' });
+  process.exit(synced.status ?? 1);
+}
 process.exit(result.status ?? 1);

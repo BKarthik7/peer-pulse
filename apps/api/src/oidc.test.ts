@@ -209,6 +209,26 @@ it('binds a safe session destination to its OIDC flow and rejects redirect escap
   }
 });
 
+it('allows only same-institution class and project destinations after sign-in', async () => {
+  const id = randomUUID();
+  for (const path of [
+    `/t/${slug}/people`, `/t/${slug}/classes/${id}`,
+    `/t/${slug}/classes/${id}/roster`, `/t/${slug}/classes/${id}/teachers`,
+    `/t/${slug}/projects/${id}`, `/t/${slug}/projects/${id}/teams`,
+    `/t/${slug}/projects/${id}/rubric`,
+  ]) {
+    const login = await begin(path);
+    expect(login.authorization.searchParams.get('state')).toBeTruthy();
+  }
+  for (const path of [
+    `/t/${slug}/classes/${id}/rubric`, `/t/${slug}/projects/${id}/roster`,
+    `/t/${slug}/classes/${id}?next=evil`, `/t/${secondSlug}/projects/${id}`,
+  ]) {
+    const denied = await fetch(`${apiUrl}/auth/${slug}/start?${new URLSearchParams({ returnTo: path })}`, { redirect: 'manual' });
+    expect(denied.status).toBe(400);
+  }
+});
+
 it('uses an internal transport origin without accepting a changed signed issuer', async () => {
   const mappedProvider = new TestIdentityProvider();
   await mappedProvider.start();

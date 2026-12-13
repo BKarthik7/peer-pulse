@@ -26,6 +26,18 @@ export class OidcService {
     return { id: tenant.id, name: tenant.name, slug: tenant.slug };
   }
 
+  async logoutUrl(slug: string): Promise<string | null> {
+    const tenant = await this.tenant(slug);
+    const provider = await this.provider(tenant);
+    const endpoint = provider.serverMetadata().end_session_endpoint;
+    if (!endpoint) return null;
+    const url = this.trustedUrl(endpoint);
+    url.searchParams.set('client_id', tenant.oidcClientId);
+    url.searchParams.set('post_logout_redirect_uri',
+      `${this.config.publicUrl}/t/${encodeURIComponent(slug)}?signedOut=1`);
+    return url.href;
+  }
+
   cookieName(state: string): string {
     return `${this.config.production ? '__Host-' : ''}pp-oidc-${hashToken(state).slice(0, 16)}`;
   }
@@ -90,12 +102,19 @@ export class OidcService {
   private returnPath(slug: string, value: unknown): string {
     const base = `/t/${slug}`;
     if (value === undefined || value === base) return base;
-    const prefix = `${base}/sessions/`;
-    if (typeof value === 'string' && value.startsWith(prefix)) {
-      const parsed = uuidSchema.safeParse(value.slice(prefix.length));
-      if (parsed.success) return `${prefix}${parsed.data}`;
+    if (value === `${base}/people`) return value;
+    if (typeof value === 'string') {
+      const match = /^\/t\/[^/]+\/(classes|projects|sessions)\/([^/]+)(?:\/(roster|teachers|teams|rubric))?$/.exec(value);
+      if (match && value.startsWith(`${base}/`)) {
+        const [, resource, rawId, section] = match;
+        const parsed = uuidSchema.safeParse(rawId);
+        const allowed = !section ||
+          (resource === 'classes' && ['roster', 'teachers'].includes(section)) ||
+          (resource === 'projects' && ['teams', 'rubric'].includes(section));
+        if (parsed.success && allowed && (resource !== 'sessions' || !section)) return value;
+      }
     }
-    throw new ApiError('INVALID_RETURN_PATH', 400, 'Sign-in can return only to this institution or one of its sessions.');
+    throw new ApiError('INVALID_RETURN_PATH', 400, 'Sign-in can return only to a page in this institution.');
   }
 
   private async tenant(slug: string): Promise<SsoTenant> {

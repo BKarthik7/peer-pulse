@@ -6,6 +6,7 @@ import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import { LiveSessionClient } from './live-session-client';
 import { ApiRequestError } from './api-request-error';
 import { EvaluationPanel, ResultsPanel } from './evaluation-panel';
+import { RouteLink } from './routes';
 const LiveRoom = lazy(() => import('./live-room').then((module) => ({ default: module.LiveRoom })));
 
 export function SessionPage({ sessionId }: { sessionId: string }) {
@@ -131,9 +132,9 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
   };
   return (
     <>
-      <a className="text-link" href={`/t/${encodeURIComponent(institution.slug)}`}>
-        ← Back to classes
-      </a>
+      <RouteLink className="text-link" href={`/t/${encodeURIComponent(institution.slug)}/projects/${snapshot.projectId}`}>
+        ← Project sessions
+      </RouteLink>
       <Heading eyebrow="Presentation session" title={snapshot.title}>
         <span className={`pill ${snapshot.status}`}>{snapshot.status}</span>
       </Heading>
