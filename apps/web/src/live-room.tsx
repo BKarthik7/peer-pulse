@@ -189,10 +189,12 @@ export function LiveRoom({
             : undefined
         }
       />
-      <p role="status" className="muted">
-        Screen share: {share.state}
-        {share.state === 'reconnecting' ? ' · Your browser is still capturing.' : ''}
-      </p>
+      {eligible && live && (
+        <p role="status" className="muted">
+          Screen share: {share.state}
+          {share.state === 'reconnecting' ? ' · Your browser is still capturing.' : ''}
+        </p>
+      )}
       {playback === 'playback-blocked' && (
         <Notice>Playback is paused by your browser. Choose Enable playback & audio.</Notice>
       )}
