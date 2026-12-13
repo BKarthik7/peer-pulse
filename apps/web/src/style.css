@@ -362,33 +362,32 @@ input[type='checkbox'] {
 .card-grid > .card {
   margin: 0;
 }
-.selection-card {
+.resource-list {
+  list-style: none;
+  padding: 0;
+  margin: 22px 0 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.resource-list > li + li { border-top: 1px solid var(--border); }
+.resource-row {
   display: grid;
-  text-align: left;
-  justify-content: stretch;
-  gap: 14px;
+  grid-template-columns: minmax(100px, 10rem) minmax(0, 1fr) auto;
+  gap: 6px 22px;
+  align-items: center;
+  padding: 18px 22px;
   color: var(--ink);
-  font-weight: 400;
-  min-height: 145px;
   text-decoration: none;
 }
-.selection-card:hover,
-.selection-card.selected {
-  background: #f4faf9;
-  border-color: #86b4b1;
-}
-.selection-card strong {
-  font-size: 21px;
-  font-weight: 700;
-}
-.selection-card .eyebrow {
-  font-size: 10px;
-  margin: 0;
-}
-.selection-card > span:last-child {
-  font-size: 13px;
-  line-height: 1.6;
-}
+.resource-row:hover { background: #f1f8f8; }
+.resource-row strong { min-width: 0; overflow-wrap: anywhere; font-size: 1rem; }
+.resource-context,
+.resource-description { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.resource-action { color: var(--green); font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
+.project-row .resource-description { grid-column: 2; grid-row: 2; }
+.project-row .resource-action { grid-column: 3; grid-row: 1 / span 2; }
 .compact {
   padding: 18px 25px;
 }
@@ -747,6 +746,12 @@ tbody th {
   .metric-grid {
     grid-template-columns: 1fr;
   }
+  .resource-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 16px 18px; }
+  .resource-context { grid-column: 1 / -1; }
+  .resource-row strong { grid-column: 1; grid-row: 2; }
+  .resource-action { grid-column: 2; grid-row: 2; }
+  .project-row .resource-description { grid-column: 1 / -1; grid-row: 3; }
+  .project-row .resource-action { grid-column: 2; grid-row: 2; }
   .people-list > li,
   .session-list > li {
     flex-wrap: wrap;
