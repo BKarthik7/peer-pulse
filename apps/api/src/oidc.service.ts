@@ -102,12 +102,19 @@ export class OidcService {
   private returnPath(slug: string, value: unknown): string {
     const base = `/t/${slug}`;
     if (value === undefined || value === base) return base;
-    const prefix = `${base}/sessions/`;
-    if (typeof value === 'string' && value.startsWith(prefix)) {
-      const parsed = uuidSchema.safeParse(value.slice(prefix.length));
-      if (parsed.success) return `${prefix}${parsed.data}`;
+    if (value === `${base}/people`) return value;
+    if (typeof value === 'string') {
+      const match = /^\/t\/[^/]+\/(classes|projects|sessions)\/([^/]+)(?:\/(roster|teachers|teams|rubric))?$/.exec(value);
+      if (match && value.startsWith(`${base}/`)) {
+        const [, resource, rawId, section] = match;
+        const parsed = uuidSchema.safeParse(rawId);
+        const allowed = !section ||
+          (resource === 'classes' && ['roster', 'teachers'].includes(section)) ||
+          (resource === 'projects' && ['teams', 'rubric'].includes(section));
+        if (parsed.success && allowed && (resource !== 'sessions' || !section)) return value;
+      }
     }
-    throw new ApiError('INVALID_RETURN_PATH', 400, 'Sign-in can return only to this institution or one of its sessions.');
+    throw new ApiError('INVALID_RETURN_PATH', 400, 'Sign-in can return only to a page in this institution.');
   }
 
   private async tenant(slug: string): Promise<SsoTenant> {

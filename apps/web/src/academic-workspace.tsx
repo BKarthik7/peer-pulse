@@ -4,12 +4,15 @@ import { useWorkspace } from './workspace-context';
 import { useAction, useCreationId, useData } from './hooks';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import { RosterPanel, TeachersPanel } from './roster-panel';
-import { ProjectPanel } from './project-panel';
+import { RouteLink, navigate, type WorkspaceRoute } from './routes';
 
-export function AcademicWorkspace() {
-  const { api, login } = useWorkspace();
+export function AcademicWorkspace({ route }: { route: Extract<WorkspaceRoute, { kind: 'home' | 'class' }> }) {
+  return route.kind === 'class' ? <ClassRoute key={route.id} route={route} /> : <ClassesHome />;
+}
+
+function ClassesHome() {
+  const { api, login, institution } = useWorkspace();
   const classes = useData((signal) => api.get<AcademicClassView[]>('classes', signal), [api]);
-  const [selected, setSelected] = useState<AcademicClassView>();
   const [name, setName] = useState('');
   const [term, setTerm] = useState('');
   const action = useAction();
@@ -32,16 +35,15 @@ export function AcademicWorkspace() {
       )}
       <div className="card-grid">
         {classes.data?.map((item) => (
-          <button
+          <RouteLink
             key={item.id}
-            className={`card selection-card ${selected?.id === item.id ? 'selected' : ''}`}
-            aria-pressed={selected?.id === item.id}
-            onClick={() => setSelected(item)}
+            href={`/t/${encodeURIComponent(institution.slug)}/classes/${item.id}`}
+            className="card selection-card"
           >
             <span className="eyebrow">{item.term}</span>
             <strong>{item.name}</strong>
             <span className="text-link">Open class →</span>
-          </button>
+          </RouteLink>
         ))}
       </div>
       {staff && (
@@ -55,8 +57,7 @@ export function AcademicWorkspace() {
                 const created = await api.post<AcademicClassView>('classes', { id, ...body });
                 setName('');
                 setTerm('');
-                classes.reload();
-                setSelected(created);
+                navigate(`/t/${encodeURIComponent(institution.slug)}/classes/${created.id}`);
               });
             }}
           >
@@ -84,34 +85,45 @@ export function AcademicWorkspace() {
           </form>
         </details>
       )}
-      {selected && <ClassPanel key={selected.id} value={selected} />}
     </>
   );
 }
 
-function ClassPanel({ value }: { value: AcademicClassView }) {
-  const { login } = useWorkspace();
-  const [tab, setTab] = useState('projects');
+function ClassRoute({ route }: { route: Extract<WorkspaceRoute, { kind: 'class' }> }) {
+  const { api } = useWorkspace();
+  const value = useData((signal) => api.get<AcademicClassView>(`classes/${route.id}`, signal), [api, route.id]);
+  return <>
+    <LoadState {...value} retry={value.reload} />
+    {value.data && !value.error && <ClassPanel value={value.data} section={route.section} />}
+  </>;
+}
+
+function ClassPanel({ value, section }: { value: AcademicClassView; section: 'projects' | 'roster' | 'teachers' }) {
+  const { login, institution } = useWorkspace();
   const manageMembers = ['admin', 'lab_instructor'].includes(login.principal.role);
+  const base = `/t/${encodeURIComponent(institution.slug)}/classes/${value.id}`;
   return (
     <section className="class-content">
+      <RouteLink className="text-link" href={`/t/${encodeURIComponent(institution.slug)}`}>← Classes</RouteLink>
       <Heading eyebrow={value.term} title={value.name} />
-      <div className="tabs" role="group" aria-label="Class sections">
+      <nav className="tabs" aria-label="Class sections">
         {['projects', 'roster', ...(manageMembers ? ['teachers'] : [])].map((item) => (
-          <button
+          <RouteLink
             key={item}
-            className={tab === item ? 'active' : 'secondary'}
-            aria-pressed={tab === item}
-            onClick={() => setTab(item)}
+            href={item === 'projects' ? base : `${base}/${item}`}
+            aria-current={section === item ? 'page' : undefined}
+            className={section === item ? 'active' : 'secondary'}
           >
             {item[0]!.toUpperCase() + item.slice(1)}
-          </button>
+          </RouteLink>
         ))}
-      </div>
-      {tab === 'roster' ? (
+      </nav>
+      {section === 'roster' ? (
         <RosterPanel classId={value.id} />
-      ) : tab === 'teachers' ? (
+      ) : section === 'teachers' && manageMembers ? (
         <TeachersPanel classId={value.id} />
+      ) : section === 'teachers' ? (
+        <Empty>This section is unavailable.</Empty>
       ) : (
         <ProjectsPanel classId={value.id} />
       )}
@@ -120,12 +132,11 @@ function ClassPanel({ value }: { value: AcademicClassView }) {
 }
 
 function ProjectsPanel({ classId }: { classId: string }) {
-  const { api, login } = useWorkspace();
+  const { api, login, institution } = useWorkspace();
   const projects = useData(
     (signal) => api.get<ProjectView[]>(`classes/${classId}/projects`, signal),
     [api, classId],
   );
-  const [selected, setSelected] = useState<ProjectView>();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [maxTeamSize, setSize] = useState(5);
@@ -137,16 +148,15 @@ function ProjectsPanel({ classId }: { classId: string }) {
       <LoadState {...projects} retry={projects.reload} />
       <div className="card-grid">
         {projects.data?.map((project) => (
-          <button
+          <RouteLink
             key={project.id}
-            className={`card selection-card ${selected?.id === project.id ? 'selected' : ''}`}
-            aria-pressed={selected?.id === project.id}
-            onClick={() => setSelected(project)}
+            href={`/t/${encodeURIComponent(institution.slug)}/projects/${project.id}`}
+            className="card selection-card"
           >
             <span className="eyebrow">Up to {project.maxTeamSize} per team</span>
             <strong>{project.title}</strong>
             <span>{project.description || 'Team presentations and peer feedback.'}</span>
-          </button>
+          </RouteLink>
         ))}
       </div>
       {projects.data?.length === 0 && (
@@ -170,8 +180,7 @@ function ProjectsPanel({ classId }: { classId: string }) {
                 });
                 setTitle('');
                 setDescription('');
-                projects.reload();
-                setSelected(project);
+                navigate(`/t/${encodeURIComponent(institution.slug)}/projects/${project.id}`);
               });
             }}
           >
@@ -207,7 +216,6 @@ function ProjectsPanel({ classId }: { classId: string }) {
           </form>
         </details>
       )}
-      {selected && <ProjectPanel key={selected.id} project={selected} />}
     </>
   );
 }

@@ -5,10 +5,10 @@ import { useAction, useCreationId, useData } from './hooks';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import { TeamsPanel } from './teams-panel';
 import { RubricEditor } from './rubric-editor';
+import { RouteLink, navigate } from './routes';
 
-export function ProjectPanel({ project }: { project: ProjectView }) {
+export function ProjectPanel({ project, section }: { project: ProjectView; section: 'sessions' | 'teams' | 'rubric' }) {
   const { api, login, institution } = useWorkspace();
-  const [tab, setTab] = useState('sessions');
   const [title, setTitle] = useState('');
   const sessions = useData(
     (signal) =>
@@ -24,22 +24,23 @@ export function ProjectPanel({ project }: { project: ProjectView }) {
     `/t/${encodeURIComponent(institution.slug)}/sessions/${sessionId}`;
   return (
     <section className="project-content">
+      <RouteLink className="text-link" href={`/t/${encodeURIComponent(institution.slug)}/classes/${project.classId}`}>← Class projects</RouteLink>
       <Heading eyebrow="Project workspace" title={project.title} />
-      <div className="tabs" role="group" aria-label="Project sections">
+      <nav className="tabs" aria-label="Project sections">
         {['sessions', 'teams', 'rubric'].map((item) => (
-          <button
+          <RouteLink
             key={item}
-            className={tab === item ? 'active' : 'secondary'}
-            aria-pressed={tab === item}
-            onClick={() => setTab(item)}
+            href={`/t/${encodeURIComponent(institution.slug)}/projects/${project.id}${item === 'sessions' ? '' : `/${item}`}`}
+            className={section === item ? 'active' : 'secondary'}
+            aria-current={section === item ? 'page' : undefined}
           >
             {item[0]!.toUpperCase() + item.slice(1)}
-          </button>
+          </RouteLink>
         ))}
-      </div>
-      {tab === 'teams' ? (
+      </nav>
+      {section === 'teams' ? (
         <TeamsPanel project={project} />
-      ) : tab === 'rubric' ? (
+      ) : section === 'rubric' ? (
         <RubricEditor projectId={project.id} />
       ) : (
         <section className="card">
@@ -60,9 +61,9 @@ export function ProjectPanel({ project }: { project: ProjectView }) {
                   <strong>{session.title}</strong>
                   <span className={`pill ${session.status}`}>{session.status}</span>
                 </div>
-                <a className="button secondary" href={link(session.id)}>
+                <RouteLink className="button secondary" href={link(session.id)}>
                   {session.status === 'closed' ? 'View session' : 'Open session'} →
-                </a>
+                </RouteLink>
               </li>
             ))}
           </ul>
@@ -75,7 +76,7 @@ export function ProjectPanel({ project }: { project: ProjectView }) {
                     `projects/${project.id}/sessions`,
                     { id, title },
                   );
-                  location.assign(link(session.id));
+                  navigate(link(session.id));
                 });
               }}
             >
