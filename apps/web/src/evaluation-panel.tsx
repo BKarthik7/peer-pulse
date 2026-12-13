@@ -195,8 +195,8 @@ export function ResultsPanel({ sessionId, roundId }: { sessionId: string; roundI
               <thead>
                 <tr>
                   <th>Criterion</th>
-                  <th>Answered</th>
-                  <th>Average rating</th>
+                  <th>Responses</th>
+                  <th>Avg rating</th>
                 </tr>
               </thead>
               <tbody>
