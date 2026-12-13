@@ -25,13 +25,11 @@ interface Controls {
 
 export function LiveRoom({
   sessionId,
-  revision,
   live,
   eligible,
   host,
 }: {
   sessionId: string;
-  revision: number;
   live: boolean;
   eligible: boolean;
   host: boolean;
@@ -52,7 +50,7 @@ export function LiveRoom({
   const base = `sessions/${sessionId}/media`;
   const stage = useData(
     (signal) => api.get<MediaCapabilitiesView>(`${base}/state`, signal),
-    [api, base, revision],
+    [api, base],
   );
   useEffect(() => {
     let active = true;
@@ -76,14 +74,14 @@ export function LiveRoom({
           (value) => {
             if (active && binding === connection) {
               setShare(value);
-              stage.reload();
+              if (['sharing', 'idle', 'error'].includes(value.state)) stage.reload();
             }
           },
         );
         const devices = new StageDevices(client.room, api, `${base}/${connection}`, (value) => {
           if (active && binding === connection) {
             setDevices(value);
-            stage.reload();
+            if (['publishing', 'idle', 'error'].includes(value.state)) stage.reload();
           }
         });
         current = { client, screen, devices, remote };
