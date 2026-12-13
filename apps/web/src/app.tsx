@@ -24,27 +24,18 @@ function Welcome() {
     <main className="welcome">
       <a className="brand" href="/">
         Peer<span>Pulse</span>
-        <i aria-hidden="true">↗</i>
       </a>
       <div className="welcome-grid">
-        <section>
-          <p className="eyebrow">Learn together. Present with purpose.</p>
-          <h1>
-            A shared stage.
-            <br />A fresh perspective.
-          </h1>
+        <section className="welcome-intro">
+          <h1>Present work.<br />Hear every voice.</h1>
           <p className="lead">
-            Bring your class together for team presentations and thoughtful peer feedback.
+            A shared place for class presentations, live discussion, and peer feedback.
           </p>
-          <div className="welcome-note">
-            <span aria-hidden="true">01 /</span>
-            <p>Join your institution, find your class, and take part.</p>
-          </div>
+          <p className="welcome-note">Join your institution to find your classes and sessions.</p>
         </section>
         <section className="card sign-in">
-          <p className="eyebrow">Your workspace</p>
           <h2>Find your institution</h2>
-          <p className="muted">Use the institution address shared by your instructor.</p>
+          <p className="muted">Enter the address your instructor shared with you.</p>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -62,13 +53,11 @@ function Welcome() {
                 placeholder="your-institution"
               />
             </Field>
-            <button type="submit">
-              Continue <span aria-hidden="true">→</span>
-            </button>
+            <button type="submit">Continue</button>
           </form>
         </section>
       </div>
-      <footer>Present. Listen. Reflect.</footer>
+      <footer>PeerPulse · Class presentations and feedback</footer>
     </main>
   );
 }
@@ -128,7 +117,6 @@ function Institution({ route }: { route: WorkspaceRoute }) {
         Peer<span>Pulse</span>
       </a>
       <section className="card sign-in">
-        <p className="eyebrow">Institution workspace</p>
         <h1>{institution?.name ?? 'Find your place'}</h1>
         {loading && <p role="status">Opening your workspace…</p>}
         <Notice error={error} />
@@ -141,7 +129,7 @@ function Institution({ route }: { route: WorkspaceRoute }) {
               className="button"
               href={`/auth/${encodeURIComponent(slug)}/start${route.kind !== 'home' && route.kind !== 'missing' ? `?returnTo=${encodeURIComponent(location.pathname)}` : ''}`}
             >
-              Sign in with institution <span aria-hidden="true">→</span>
+              Sign in with institution
             </a>
           </>
         )}
@@ -219,7 +207,6 @@ function SignedIn({
         <header className="app-header">
           <RouteLink className="brand" href={`/t/${encodeURIComponent(institution.slug)}`}>
             Peer<span>Pulse</span>
-            <i aria-hidden="true">↗</i>
           </RouteLink>
           <div className="institution-name">{institution.name}</div>
           <div className="account">
@@ -285,7 +272,7 @@ function SignedIn({
             )}
           </div>
         </main>
-        <footer className="app-footer">A little perspective goes a long way.</footer>
+        <footer className="app-footer">PeerPulse · {institution.name}</footer>
       </div>
     </WorkspaceContext.Provider>
   );
