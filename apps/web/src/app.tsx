@@ -35,18 +35,20 @@ function Welcome() {
         </section>
         <section className="card sign-in">
           <h2>Find your institution</h2>
-          <p className="muted">Enter the address your instructor shared with you.</p>
+          <p className="muted">Enter the short institution address your instructor shared.</p>
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              location.assign(`/t/${encodeURIComponent(slug.trim())}`);
+              location.assign(`/t/${encodeURIComponent(slug.trim().toLowerCase())}`);
             }}
           >
             <Field label="Institution address">
               <input
                 name="institution"
                 required
-                maxLength={100}
+                maxLength={63}
+                pattern="[A-Za-z0-9][A-Za-z0-9-]{0,62}"
+                title="Use letters, numbers, and hyphens, up to 63 characters."
                 value={slug}
                 onChange={(event) => setSlug(event.target.value)}
                 autoComplete="organization"
