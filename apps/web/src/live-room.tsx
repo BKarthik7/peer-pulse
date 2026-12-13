@@ -165,7 +165,7 @@ export function LiveRoom({
         >
           Enable playback & audio
         </button>
-        {!connected && (
+        {['failed', 'access-ended'].includes(media?.state ?? '') && (
           <button
             onClick={() => {
               void clientRef.current?.join();
