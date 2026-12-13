@@ -191,7 +191,7 @@ export function ResultsPanel({ sessionId, roundId }: { sessionId: string; roundI
             </div>
           </div>
           <div className="table-scroll">
-            <table>
+            <table className="results-table">
               <thead>
                 <tr>
                   <th>Criterion</th>

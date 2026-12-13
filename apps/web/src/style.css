@@ -668,20 +668,23 @@ tbody th {
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
+  gap: 0;
   margin: 24px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 .metric-grid > div {
   display: grid;
   gap: 8px;
-  background: #f2f6ee;
-  padding: 20px;
-  border-radius: 9px;
+  padding: 16px;
+  min-width: 0;
 }
+.metric-grid > div + div { border-left: 1px solid var(--border); }
 .metric-grid strong {
-  font-size: 29px;
-  font-weight: 650;
+  font-size: 1.65rem;
+  font-weight: 700;
   letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
 }
 .metric-grid span {
   font-size: 12px;
@@ -754,10 +757,14 @@ tbody th {
     padding: 20px;
   }
   .card-grid,
-  .publishing-controls,
-  .metric-grid {
+  .publishing-controls {
     grid-template-columns: 1fr;
   }
+  .metric-grid > div { padding: 12px 8px; }
+  .metric-grid strong { font-size: 1.3rem; }
+  .metric-grid span { font-size: 0.72rem; line-height: 1.35; }
+  .results-table th,
+  .results-table td { padding: 10px 6px; font-size: 0.8rem; }
   .resource-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 16px 18px; }
   .resource-context { grid-column: 1 / -1; }
   .resource-row strong { grid-column: 1; grid-row: 2; }
