@@ -7,7 +7,7 @@ import {
 } from '@peer-pulse/contracts';
 import { roleName, useWorkspace } from './workspace-context';
 import { useAction, useData } from './hooks';
-import { Field, Heading, LoadState, Notice } from './ui';
+import { Empty, Field, Heading, LoadState, Notice } from './ui';
 
 export function MembersPanel() {
   const { api, login } = useWorkspace();
@@ -25,7 +25,8 @@ export function MembersPanel() {
   const [role, setRole] = useState<TenantRole>('peer');
   const [audit, setAudit] = useState(false);
   const [message, setMessage] = useState('');
-  const action = useAction();
+  const memberAction = useAction();
+  const addAction = useAction();
   const roles = login.principal.role === 'admin' ? TENANT_ROLES : (['teacher', 'peer'] as const);
   return (
     <>
@@ -37,8 +38,10 @@ export function MembersPanel() {
       <section className="card">
         <h3>Institution members</h3>
         <LoadState {...members} retry={members.reload} />
+        <Notice error={memberAction.error} />
+        {members.data?.items.length === 0 && <Empty>No members on this page.</Empty>}
         <div className="table-scroll">
-          <table>
+          <table className="members-table">
             <thead>
               <tr>
                 <th>Person</th>
@@ -54,17 +57,21 @@ export function MembersPanel() {
                   <tr key={person.userId}>
                     <td>
                       <strong>{person.displayName}</strong>
-                      <span className="muted block">{person.subject}</span>
+                      <details className="member-subject">
+                        <summary>Sign-in subject</summary>
+                        <code>{person.subject}</code>
+                      </details>
                     </td>
                     <td>
+                      <span className="mobile-field-label">Role</span>
                       {editable ? (
                         <select
                           aria-label={`Role for ${person.displayName}`}
-                          disabled={action.busy}
+                          disabled={memberAction.busy}
                           value={person.role}
                           onChange={(event) => {
                             const selected = event.target.value;
-                            void action.run(async () => {
+                            void memberAction.run(async () => {
                               await api.patch(`members/${person.userId}`, { role: selected });
                               members.reload();
                             });
@@ -81,12 +88,14 @@ export function MembersPanel() {
                       )}
                     </td>
                     <td>
+                      <span className="mobile-field-label">Access</span>
                       {editable ? (
                         <button
                           className="secondary"
-                          disabled={action.busy}
+                          aria-label={`${person.active ? 'Suspend' : 'Restore'} ${person.displayName}`}
+                          disabled={memberAction.busy}
                           onClick={() => {
-                            void action.run(async () => {
+                            void memberAction.run(async () => {
                               await api.patch(`members/${person.userId}`, {
                                 active: !person.active,
                               });
@@ -94,9 +103,7 @@ export function MembersPanel() {
                             });
                           }}
                         >
-                          {person.active
-                            ? `Suspend ${person.displayName}`
-                            : `Restore ${person.displayName}`}
+                          {person.active ? 'Suspend' : 'Restore'}
                         </button>
                       ) : person.active ? (
                         'Active'
@@ -132,7 +139,7 @@ export function MembersPanel() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void action.run(async () => {
+            void addAction.run(async () => {
               await api.post('members', { subject, displayName, role });
               setSubject('');
               setName('');
@@ -141,7 +148,7 @@ export function MembersPanel() {
             });
           }}
         >
-          <fieldset disabled={action.busy}>
+          <fieldset disabled={addAction.busy}>
             <Field label="Sign-in subject">
               <input
                 required
@@ -171,7 +178,7 @@ export function MembersPanel() {
             <button>Add member</button>
           </fieldset>
         </form>
-        <Notice error={action.error}>{message}</Notice>
+        <Notice error={addAction.error}>{message}</Notice>
       </section>
       <button className="secondary" onClick={() => setAudit((value) => !value)}>
         {audit ? 'Hide recent activity' : 'View recent activity'}
