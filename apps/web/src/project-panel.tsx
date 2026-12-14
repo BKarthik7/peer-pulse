@@ -25,7 +25,8 @@ export function ProjectPanel({ project, section }: { project: ProjectView; secti
   return (
     <section className="project-content">
       <RouteLink className="text-link" href={`/t/${encodeURIComponent(institution.slug)}/classes/${project.classId}`}>← Class projects</RouteLink>
-      <Heading eyebrow="Project workspace" title={project.title} />
+      <Heading title={project.title} />
+      {project.description && <p className="lead small">{project.description}</p>}
       <nav className="tabs" aria-label="Project sections">
         {['sessions', 'teams', 'rubric'].map((item) => (
           <RouteLink
@@ -62,7 +63,7 @@ export function ProjectPanel({ project, section }: { project: ProjectView; secti
                   <span className={`pill ${session.status}`}>{session.status}</span>
                 </div>
                 <RouteLink className="button secondary" href={link(session.id)}>
-                  {session.status === 'closed' ? 'View session' : 'Open session'} →
+                  {session.status === 'closed' ? 'View session' : 'Open session'}
                 </RouteLink>
               </li>
             ))}
