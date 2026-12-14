@@ -164,8 +164,12 @@ const home = () => `${webUrl}/t/evaluation-${fixture.tenantId}`;
 it('finds an institution and routes anonymous users to its sign-in', async () => {
   const page = await pageFor();
   await page.goto(webUrl);
-  await page.getByLabel('Institution address').fill(`evaluation-${fixture.tenantId}`);
+  const address = page.getByLabel('Institution address');
+  await address.fill('bad address');
+  expect(await address.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(false);
+  await address.fill(`EVALUATION-${fixture.tenantId.toUpperCase()}`);
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(home());
   await browserExpect(page.getByRole('link', { name: 'Sign in with institution' })).toHaveAttribute(
     'href',
     `/auth/evaluation-${fixture.tenantId}/start`,
