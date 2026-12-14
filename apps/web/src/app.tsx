@@ -47,7 +47,7 @@ function Welcome() {
                 name="institution"
                 required
                 maxLength={63}
-                pattern="[A-Za-z0-9][A-Za-z0-9-]{0,62}"
+                pattern="[A-Za-z0-9](?:[A-Za-z0-9]|-){0,62}"
                 title="Use letters, numbers, and hyphens, up to 63 characters."
                 value={slug}
                 onChange={(event) => setSlug(event.target.value)}
