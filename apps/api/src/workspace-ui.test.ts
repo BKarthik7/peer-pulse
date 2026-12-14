@@ -183,6 +183,7 @@ it('completes staff setup, presentation, peer evaluation and staff export', asyn
   await teacher.getByLabel('Term', { exact: true }).fill('2026');
   await teacher.getByRole('button', { name: 'Create class', exact: true }).click();
   await teacher.waitForURL(/\/classes\/[a-f0-9-]+$/);
+  await browserExpect(teacher.getByRole('heading', { name: 'UI Systems' })).toBeVisible();
   const classUrl = teacher.url();
   await teacher.reload();
   await browserExpect(teacher.getByRole('heading', { name: 'UI Systems' })).toBeVisible();
