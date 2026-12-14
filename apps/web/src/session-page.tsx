@@ -135,7 +135,7 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
       <RouteLink className="text-link" href={`/t/${encodeURIComponent(institution.slug)}/projects/${snapshot.projectId}`}>
         ← Project sessions
       </RouteLink>
-      <Heading eyebrow="Presentation session" title={snapshot.title}>
+      <Heading title={snapshot.title}>
         <span className={`pill ${snapshot.status}`}>{snapshot.status}</span>
       </Heading>
       <div className="session-meta">
@@ -166,10 +166,10 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
             <div>
               <p className="eyebrow">
                 {active
-                  ? `Round ${active.position} · ${active.status}`
+                  ? `Round ${active.position} · ${active.status === 'presenting' ? 'Presenting' : 'Peer evaluation'}`
                   : snapshot.status === 'lobby'
-                    ? 'Welcome to the lobby'
-                    : 'Session overview'}
+                    ? 'Lobby'
+                    : snapshot.status === 'live' ? 'Live session' : 'Session status'}
               </p>
               <h3>
                 {active
@@ -177,12 +177,47 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
                     'Presentation team')
                   : snapshot.status === 'closed'
                     ? 'Session completed'
-                    : 'Get ready for your next perspective.'}
+                    : snapshot.status === 'live'
+                      ? 'Waiting for the next presentation'
+                      : snapshot.status === 'lobby' ? 'Lobby open' : 'Session setup'}
               </h3>
+              <p className="muted session-guidance">
+                {active?.status === 'presenting'
+                  ? 'The presentation is in progress.'
+                  : active?.status === 'evaluating'
+                    ? 'Peer feedback is open until the timer ends.'
+                    : snapshot.status === 'live' && firstQueued
+                      ? `Next: ${teams.data?.find((team) => team.id === firstQueued.teamId)?.name ?? 'Queued team'}`
+                      : snapshot.status === 'live'
+                        ? 'The host can queue a presentation.'
+                        : snapshot.status === 'lobby'
+                          ? 'Participants can join the stage before the session starts.'
+                          : snapshot.status === 'closed'
+                            ? 'Results remain available below.'
+                            : 'Queue presentations, then open the lobby.'}
+              </p>
             </div>
             {deadline && <Countdown deadline={deadline} clockOffset={clockOffset.current} />}
           </div>
-          {host && (
+          {['lobby', 'live'].includes(snapshot.status) && (
+            <Suspense fallback={<p role="status">Preparing session media…</p>}>
+              <LiveRoom
+                sessionId={snapshot.id}
+                live={snapshot.status === 'live'}
+                eligible={host || !!active?.presenterIds.includes(login.principal.userId)}
+                host={host}
+              />
+            </Suspense>
+          )}
+          {!host && feedbackRound && (
+            <TimedEvaluation
+              key={feedbackRound.id}
+              sessionId={snapshot.id}
+              round={feedbackRound}
+              clockOffset={clockOffset.current}
+            />
+          )}
+          {host && snapshot.status !== 'closed' && (
             <section className="card host-controls">
               <h3>Host controls</h3>
               <div className="button-row">
@@ -196,31 +231,12 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
                     Start live session
                   </button>
                 )}
-                {snapshot.status !== 'closed' && (
-                  <button
-                    className="danger"
-                    disabled={action.busy}
-                    onClick={() => command('close')}
-                  >
-                    Close session
-                  </button>
-                )}
+                <button className="danger" disabled={action.busy} onClick={() => command('close')}>
+                  Close session
+                </button>
               </div>
-              <p className="muted">
-                Closing ends the active round. Presentations use the project's current rubric when
-                they start.
-              </p>
+              <p className="muted">Closing ends the session and its active round.</p>
             </section>
-          )}
-          {['lobby', 'live'].includes(snapshot.status) && (
-            <Suspense fallback={<p role="status">Preparing session media…</p>}>
-              <LiveRoom
-                sessionId={snapshot.id}
-                live={snapshot.status === 'live'}
-                eligible={host || !!active?.presenterIds.includes(login.principal.userId)}
-                host={host}
-              />
-            </Suspense>
           )}
           <section className="card">
             <h3>Presentation order</h3>
@@ -329,14 +345,6 @@ function SessionWorkspace({ initial }: { initial: MeetingSnapshotView }) {
               </form>
             )}
           </section>
-          {!host && feedbackRound && (
-            <TimedEvaluation
-              key={feedbackRound.id}
-              sessionId={snapshot.id}
-              round={feedbackRound}
-              clockOffset={clockOffset.current}
-            />
-          )}
           {host && snapshot.rounds.some((round) => round.rubricVersionId) && (
             <>
               <Field label="Results for presentation">
