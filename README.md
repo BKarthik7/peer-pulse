@@ -11,17 +11,19 @@ A fresh implementation of a platform for team presentations and peer evaluation.
 | `peer-pulse-v1` | Original peer-pulse-presentation-v1 project and history |
 | `peer-pulse-v2` | Original peer-pulse-presentation-v2 project and history |
 
-## Development plan
+## Implementation record
 
-1. Preserve and verify the three original projects on their branches.
-2. Review their presentation, team management, and evaluation workflows to define the first release.
-3. Build and test the new application on `main`.
+1. Preserved the three original projects on their branches.
+2. Reviewed their presentation, team management, and evaluation workflows for the first release.
+3. Built and tested the new application on `main` through focused issues, pull requests, and browser acceptance.
 
 The implementation follows the [architecture and delivery decisions](docs/architecture.md).
 
 The self-hosted stack comprises React, NestJS, PostgreSQL, Redis, Keycloak, LiveKit, Kubernetes, NGINX Gateway Fabric, and Elasticsearch, Logstash, and Kibana using free features. Each implementation goal has an issue, branch, focused commits, validation, a pull request, and a merge into main. The optional full ELK stack includes correlated logs/traces, protected replica metrics and a read-only operator dashboard; see [observability](docs/observability.md).
 
 This is a personal-project evaluation baseline. The [capacity report](docs/capacity.md) records a passing 500-client authenticated control-plane scenario and a failing 500-attendee/12-publisher media quality scenario. The configured 500-connection cap is not a production capacity guarantee. Follow the [Kubernetes and recovery guide](docs/kubernetes.md) for deployment, backups, restart behavior and single-primary limits.
+
+The [frontend completion record](docs/frontend-plan.md) covers the role-specific workspace, live session, institution entry, and sign-out fixes. On 2026-12-14, merged `main` passed the local Docker browser workflow with Keycloak sign-in, self-hosted screen media, evaluation, CSV export, logout reentry protection, and tenant isolation. The associated pull requests passed the full GitHub validation workflow, including Chrome, Firefox, WebKit, observability, and the Helm deployment.
 
 ## Run the workspace
 

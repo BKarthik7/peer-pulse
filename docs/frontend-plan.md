@@ -43,3 +43,11 @@ The first draft used a warm cream background, tracked uppercase labels above mos
 7. Run typecheck, build, local Docker browser acceptance, and CI. Keep the measured media-capacity limit in issue #61 visible rather than claiming a higher capacity.
 
 The app uses its self-hosted API, Keycloak, LiveKit, PostgreSQL, Redis, and optional local ELK stack. The frontend must not depend on a paid API or an external runtime service.
+
+## First-release evaluation record
+
+The work above was merged through focused PRs: sign-out and cross-tab session ending (#70), stable routes and tenant-scoped requests (#72), responsive session refresh (#74), visual foundation (#76), class/project/people screens (#78), institution address validation (#81), and stage-first live session layout (#82).
+
+On 2026-12-14, the merged `main` build passed `npm run stack:up` and `node tests/stack-browser.mjs` locally. That browser workflow exercised real Keycloak sign-in and link return, self-hosted screen media, peer evaluation, staff CSV export, logout reentry denial, and tenant isolation. The frontend was also inspected in Chrome at desktop and 390 px widths across welcome, class, roster, project, teams, rubric, people, host session, peer session, and results views. PRs #78, #81, and #82 passed their full GitHub gates, including browser workflows in Chrome, Firefox, and WebKit, observability, and an isolated Helm deployment.
+
+This remains an evaluation baseline. The 500-attendee/12-publisher media quality target did not pass; issue #61 and [the capacity report](capacity.md) retain the measurement and limit. No paid API or external runtime service is required by the application.
