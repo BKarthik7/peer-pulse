@@ -33,19 +33,20 @@ function ClassesHome() {
             : 'Your instructor will add you to a class. If a class is missing, check with them.'}
         </Empty>
       )}
-      <div className="card-grid">
+      <ul className="resource-list" aria-label="Classes">
         {classes.data?.map((item) => (
-          <RouteLink
-            key={item.id}
-            href={`/t/${encodeURIComponent(institution.slug)}/classes/${item.id}`}
-            className="card selection-card"
-          >
-            <span className="eyebrow">{item.term}</span>
-            <strong>{item.name}</strong>
-            <span className="text-link">Open class →</span>
-          </RouteLink>
+          <li key={item.id}>
+            <RouteLink
+              href={`/t/${encodeURIComponent(institution.slug)}/classes/${item.id}`}
+              className="resource-row"
+            >
+              <span className="resource-context">{item.term}</span>
+              <strong>{item.name}</strong>
+              <span className="resource-action" aria-hidden="true">Open class</span>
+            </RouteLink>
+          </li>
         ))}
-      </div>
+      </ul>
       {staff && (
         <details className="card compact">
           <summary>Create a class</summary>
@@ -146,19 +147,21 @@ function ProjectsPanel({ classId }: { classId: string }) {
   return (
     <>
       <LoadState {...projects} retry={projects.reload} />
-      <div className="card-grid">
+      <ul className="resource-list" aria-label="Projects">
         {projects.data?.map((project) => (
-          <RouteLink
-            key={project.id}
-            href={`/t/${encodeURIComponent(institution.slug)}/projects/${project.id}`}
-            className="card selection-card"
-          >
-            <span className="eyebrow">Up to {project.maxTeamSize} per team</span>
-            <strong>{project.title}</strong>
-            <span>{project.description || 'Team presentations and peer feedback.'}</span>
-          </RouteLink>
+          <li key={project.id}>
+            <RouteLink
+              href={`/t/${encodeURIComponent(institution.slug)}/projects/${project.id}`}
+              className="resource-row project-row"
+            >
+              <span className="resource-context">Up to {project.maxTeamSize} per team</span>
+              <strong>{project.title}</strong>
+              {project.description && <span className="resource-description">{project.description}</span>}
+              <span className="resource-action" aria-hidden="true">Open project</span>
+            </RouteLink>
+          </li>
         ))}
-      </div>
+      </ul>
       {projects.data?.length === 0 && (
         <Empty>
           No projects yet.{' '}
