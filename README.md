@@ -2,7 +2,20 @@
 
 **Group presentations and peer feedback, in one place.**
 
-PeerPulse helps teachers run classroom presentations. A teacher sets up teams and a feedback form, a student shares their work live, classmates give feedback, and the teacher sees the results. It also supports multiple institutions, each with its own people, classes, and access rules.
+PeerPulse helps teachers run classroom presentations. A teacher sets up teams and a feedback form, a student shares their work live, classmates give feedback, and the teacher sees the results.
+
+## Institutions and roles
+
+PeerPulse is **multi-tenant**: each institution has its own people, classes, projects, sessions, and feedback. A person can belong to more than one institution and have a different role in each. Signing in to one institution does not grant access to another institution's work.
+
+| Role | What they can do |
+| --- | --- |
+| **Administrator** | Manage institution settings, members, roles, and all classes and sessions in that institution. |
+| **Lab instructor** | Manage classes, rosters, and teacher assignments; host sessions and review results across the institution. |
+| **Teacher** | Manage their assigned classes, teams, rubrics, and sessions; review their results. |
+| **Student (peer)** | Join classes and sessions they can access, present when permitted, and give feedback when eligible. |
+
+These checks also apply to live media: being able to watch a session does not automatically allow someone to share a screen or use a microphone.
 
 ## What a session looks like
 
