@@ -203,7 +203,7 @@ services:
     logging: *operational-logs
 
   grafana:
-    image: grafana/grafana:12.3.1
+    image: grafana/grafana:12.3.1@sha256:2175aaa91c96733d86d31cf270d5310b278654b03f5718c59de12a865380a31f
     environment:
       GF_SECURITY_ADMIN_USER: pulse_operator
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Configure observability first}
