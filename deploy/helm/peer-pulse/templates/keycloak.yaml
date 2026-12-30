@@ -5,7 +5,7 @@ metadata:
   name: {{ $name }}-keycloak
 spec:
   selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: keycloak }
-  ports: [{ name: http, port: 8080, targetPort: http }]
+  ports: [{ name: http, port: 8080, targetPort: http }, { name: metrics, port: 9000, targetPort: management }]
 ---
 apiVersion: apps/v1
 kind: Deployment

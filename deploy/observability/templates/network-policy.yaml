@@ -56,6 +56,18 @@ spec:
           podSelector:
             matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: api }
       ports: [{ port: 3001, protocol: TCP }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: keycloak }
+      ports: [{ port: 9000, protocol: TCP }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: livekit }
+      ports: [{ port: 6789, protocol: TCP }]
     {{- end }}
 {{- end }}
 {{- end }}

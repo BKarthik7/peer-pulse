@@ -13,3 +13,15 @@ scrape_configs:
     metrics_path: /api/v1/metrics/prometheus
     static_configs:
       - targets: [fluent-bit:2020]
+  - job_name: peer-pulse-livekit
+    static_configs:
+      - targets: [livekit:6789]
+  - job_name: peer-pulse-keycloak
+    static_configs:
+      - targets: [keycloak:9000]
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+  - job_name: grafana
+    static_configs:
+      - targets: [grafana:3000]
