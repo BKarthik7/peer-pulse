@@ -7,8 +7,10 @@ scrape_configs:
     authorization:
       type: Bearer
       credentials_file: /run/metrics/token
-    static_configs:
-      - targets: [api:3001]
+    dns_sd_configs:
+      - names: [api]
+        type: A
+        port: 3001
   - job_name: fluent-bit
     metrics_path: /api/v1/metrics/prometheus
     static_configs:
