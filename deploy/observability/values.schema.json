@@ -16,6 +16,6 @@
     "images": {"type": "object", "additionalProperties": {"type": "string", "minLength": 3}},
     "secrets": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253}},
     "kibana": {"type": "object", "properties": {"publicUrl": {"type": "string", "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.:-]*$"}}},
-    "storage": {"type": "object", "properties": {"className": {"type": "string"}, "elasticsearch": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "logstash": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "kibana": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "prometheus": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}}}
+    "storage": {"type": "object", "properties": {"className": {"type": "string"}, "elasticsearch": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "logstash": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "kibana": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "prometheus": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}, "grafana": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$"}}}
   }
 }

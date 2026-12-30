@@ -26,6 +26,7 @@ export async function observabilitySecrets(state, applicationNamespace, director
     KIBANA_SYSTEM_PASSWORD: state.kibanaPassword, OBSERVER_PASSWORD: state.observerPassword,
   });
   add(namespace, 'pulse-observability-telemetry', { TELEMETRY_SECRET: state.telemetrySecret });
+  add(namespace, 'pulse-observability-grafana', { GRAFANA_ADMIN_PASSWORD: state.grafanaPassword });
   add(namespace, 'pulse-observability-ca', { 'ca.crt': ca });
   for (const component of ['elasticsearch', 'logstash', 'kibana']) add(namespace, `pulse-observability-${component}-tls`, {
     'tls.crt': await readFile(resolve(directory, component, 'tls.crt'), 'utf8'),

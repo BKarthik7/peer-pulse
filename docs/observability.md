@@ -1,6 +1,6 @@
 # Self-hosted observability
 
-The optional Compose profile and dedicated Helm chart add Fluent Bit 5.2.1, Logstash/Elasticsearch Basic/Kibana 9.5.7 and Prometheus 3.16.0 to the application stack. It uses no paid APIs or hosted telemetry service. Complete container and cluster acceptance is required before this milestone is merged.
+The optional Compose profile and dedicated Helm chart add Fluent Bit 5.2.1, Logstash/Elasticsearch Basic/Kibana 9.5.7, Prometheus 3.16.0 and Grafana 12.3.1 to the application stack. It uses no paid APIs or hosted telemetry service.
 
 ```sh
 npm run observability:up
@@ -10,7 +10,7 @@ npm run observability:down
 
 `up` provisions private credentials and certificates under `.local/observability`, then starts the application and observability services together. Repeated configuration preserves passwords and CA trust. `down` preserves persistent volumes. The one-time certificate staging container copies each service's own key into its private volume with the service UID; API and collectors receive only the credentials and CA they need. The application never receives Elasticsearch operator credentials.
 
-Kibana is at `https://localhost:5601`, Elasticsearch at `https://localhost:9200` and Prometheus at `http://localhost:9090`. All host bindings are loopback-only. Trust `.local/observability/ca.crt` in the operator browser for Kibana; configuration changes no system trust store. Use the `pulse_observer` account and its `observerPassword` from the private state file to open the **PeerPulse operations** dashboard. This is operator access across institutions; academic users do not receive Kibana access. Elasticsearch Basic index privileges and Kibana read access are used without paid document-level security.
+Kibana is at `https://localhost:5601`, Elasticsearch at `https://localhost:9200`, Prometheus at `http://localhost:9090`, and Grafana at `http://localhost:3002`. All host bindings are loopback-only. Trust `.local/observability/ca.crt` in the operator browser for Kibana; configuration changes no system trust store. Use the `pulse_observer` account and its `observerPassword` from the private state file to open the Kibana **PeerPulse operations** dashboard. Use `pulse_operator` and `grafanaPassword` from that same private state file for Grafana. This is operator access across institutions; academic users do not receive observability access. Elasticsearch Basic index privileges and Kibana read access are used without paid document-level security.
 
 Treat the state file, service keys, generated environment file, token and telemetry volumes as private operational data. CA trust lasts ten years; service certificates last one year. Renew deliberately before expiry and retain the original CA where browser trust must survive. Back up credentials and the CA key in a protected location. Never commit them or paste them into an issue.
 
@@ -38,6 +38,8 @@ peer_pulse_log_dropped_records
 up{job="peer-pulse-api"}
 ```
 
+Grafana provisions two dashboards from `deploy/observability/grafana/dashboards`: **API fleet** shows every scraped instance and **API instance** lets an operator choose one instance or Kubernetes API pod. They show scrape health, 2xx/4xx/5xx response rates, cumulative latency buckets, request latency p50/p95/p99, CPU, memory, and log queue/drop pressure. CPU, memory, and response-rate p50/p95/p99 have different meanings from request latency percentiles: the fleet dashboard calculates quantiles **across instances at each point in time**; the instance dashboard calculates quantiles **of samples over the selected 15-minute, 1-hour, or 6-hour window**. A missing series is not zero traffic. At least two scraped API pods are needed for meaningful cross-instance distribution. Prometheus uses its private headless metrics service in Kubernetes, so each API pod appears as a distinct `instance` value. Neither Grafana nor Prometheus publishes tenant or user IDs as labels.
+
 ## Storage and failure behavior
 
 Elasticsearch uses separate log and trace write aliases, explicit mappings, one shard and zero replicas. Index lifecycle management rolls at one day or a 256 MiB primary shard and deletes rolled indices after seven days. Retention is approximate: rollover and background lifecycle scheduling affect the exact deletion time. It does not remove academic database records. Logstash has a 64 MiB persistent queue, and Fluent Bit has a 64 MiB filesystem output buffer. Prometheus keeps at most fifteen days or 1 GB of time-series blocks, with additional head/WAL overhead.
@@ -57,6 +59,7 @@ npm run cluster:up
 npm run cluster:observability
 .local/bin/kubectl --kubeconfig .local/kubernetes/kubeconfig -n peer-pulse-observability get pods,pvc,jobs
 .local/bin/kubectl --kubeconfig .local/kubernetes/kubeconfig -n peer-pulse-observability port-forward service/kibana 5601:5601
+.local/bin/kubectl --kubeconfig .local/kubernetes/kubeconfig -n peer-pulse-observability port-forward service/grafana 3002:3000
 ```
 
 The installer uses the project-local Kind context, provisions service-specific Secrets outside Helm values, installs the `telemetry` release, and upgrades the application to enable export. It builds the custom Logstash image with a checksum-verified Java HTTP-input plugin so OTLP receives a valid JSON acknowledgement. Public telemetry images are pinned by digest. No operator Secret is mounted in API or collector pods, and the private CA signing key is never sent to Kubernetes.

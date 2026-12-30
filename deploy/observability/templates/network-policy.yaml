@@ -4,7 +4,8 @@
   "elasticsearch" (dict "ingress" (list "logstash" "kibana" "operator") "port" 9200 "egress" (dict))
   "logstash" (dict "ingress" (list "fluent-bit") "port" 8080 "egress" (dict "elasticsearch" 9200))
   "kibana" (dict "ingress" (list "operator") "port" 5601 "egress" (dict "elasticsearch" 9200))
-  "prometheus" (dict "ingress" (list "operator") "port" 9090 "egress" (dict "fluent-bit" 2020))
+  "prometheus" (dict "ingress" (list "operator" "grafana") "port" 9090 "egress" (dict "fluent-bit" 2020))
+  "grafana" (dict "ingress" (list "operator") "port" 3000 "egress" (dict "prometheus" 9090))
   "fluent-bit" (dict "ingress" (list "prometheus") "port" 2020 "egress" (dict "logstash" 8080))
   "operator" (dict "ingress" (list) "port" 3001 "egress" (dict "elasticsearch" 9200 "kibana" 5601 "prometheus" 9090))
 -}}
