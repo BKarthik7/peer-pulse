@@ -1,6 +1,6 @@
 {
   "uid": "peerpulse-fleet",
-  "title": "PeerPulse \u00b7 API fleet",
+  "title": "PeerPulse · API fleet",
   "description": "All discovered API instances. Percentiles across instances describe pod distribution.",
   "tags": [
     "peer-pulse",
@@ -145,13 +145,13 @@
     },
     {
       "id": 4,
-      "title": "Request latency buckets",
-      "type": "timeseries",
+      "title": "Request latency distribution",
+      "type": "heatmap",
       "datasource": {
         "type": "prometheus",
         "uid": "peerpulse-prometheus"
       },
-      "description": "Cumulative rate per latency bucket; includes +Inf.",
+      "description": "Requests per second in each latency band over time. Prometheus cumulative buckets are converted by Grafana heatmap format.",
       "gridPos": {
         "x": 12,
         "y": 6,
@@ -161,8 +161,9 @@
       "targets": [
         {
           "expr": "sum by (le) (rate(peer_pulse_http_duration_seconds_bucket[5m]))",
-          "legendFormat": "\u2264 {{le}} seconds",
-          "refId": "A"
+          "legendFormat": "{{le}}",
+          "refId": "A",
+          "format": "heatmap"
         }
       ],
       "fieldConfig": {
@@ -172,13 +173,35 @@
         "overrides": []
       },
       "options": {
+        "calculate": false,
+        "yAxis": {
+          "axisPlacement": "left",
+          "reverse": false,
+          "unit": "s"
+        },
+        "rowsFrame": {
+          "layout": "auto"
+        },
+        "color": {
+          "mode": "scheme",
+          "scheme": "Spectral",
+          "fill": "dark-orange",
+          "scale": "exponential",
+          "exponent": 0.5,
+          "steps": 64,
+          "reverse": false
+        },
+        "cellGap": 1,
+        "filterValues": {
+          "le": 0
+        },
+        "tooltip": {
+          "mode": "single",
+          "yHistogram": false,
+          "showColorScale": true
+        },
         "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ]
+          "show": true
         }
       }
     },
