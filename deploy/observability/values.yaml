@@ -13,6 +13,7 @@ application:
   namespace: peer-pulse
   release: local
   service: local-peer-pulse-api
+  gatewayMetrics: true
 kibana:
   publicUrl: https://localhost:5601
 secrets:

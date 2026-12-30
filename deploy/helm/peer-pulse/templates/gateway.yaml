@@ -6,6 +6,8 @@ metadata:
   name: {{ $name }}
 spec:
   ipFamily: ipv4
+  metrics:
+    port: 9113
   logging:
     errorLevel: warn
     accessLog:
@@ -22,6 +24,15 @@ spec:
                 metadata:
                   labels:
                     peer-pulse.io/gateway: {{ .Release.Name | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-gateway-metrics
+spec:
+  clusterIP: None
+  selector: { peer-pulse.io/gateway: {{ .Release.Name | quote }} }
+  ports: [{ name: metrics, port: 9113, targetPort: 9113 }]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway

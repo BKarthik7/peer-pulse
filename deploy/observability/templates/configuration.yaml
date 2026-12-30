@@ -6,6 +6,9 @@
 {{- $apiDiscovery := printf "dns_sd_configs:\n      - names: [%s-metrics.%s.svc]\n        type: A\n        port: 3001" .Values.application.service .Values.application.namespace -}}
 {{- $appPrefix := trimSuffix "-api" .Values.application.service -}}
 {{- $prometheus := .Files.Get "prometheus.yml" | replace "dns_sd_configs:\n      - names: [api]\n        type: A\n        port: 3001" $apiDiscovery | replace "static_configs:\n      - targets: [fluent-bit:2020]" "dns_sd_configs:\n      - names: [fluent-bit]\n        type: A\n        port: 2020" | replace "targets: [livekit:6789]" (printf "targets: [%s-livekit.%s.svc:6789]" $appPrefix .Values.application.namespace) | replace "targets: [keycloak:9000]" (printf "targets: [%s-keycloak.%s.svc:9000]" $appPrefix .Values.application.namespace) -}}
+{{- if .Values.application.gatewayMetrics -}}
+{{- $prometheus = printf "%s  - job_name: peer-pulse-gateway\n    dns_sd_configs:\n      - names: [%s-gateway-metrics.%s.svc]\n        type: A\n        port: 9113\n" $prometheus $appPrefix .Values.application.namespace -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -68,6 +68,14 @@ spec:
           podSelector:
             matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: livekit }
       ports: [{ port: 6789, protocol: TCP }]
+    {{- if $root.Values.application.gatewayMetrics }}
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { peer-pulse.io/gateway: {{ $root.Values.application.release | quote }} }
+      ports: [{ port: 9113, protocol: TCP }]
+    {{- end }}
     {{- end }}
 {{- end }}
 {{- end }}
