@@ -65,6 +65,7 @@ export class StructuredLogger {
     private readonly service: string,
     private readonly sink: LogSink = processLogSink,
     private readonly minimumLevel = 'info',
+    private readonly sensitiveMessages = false,
   ) {}
 
   debug(event: string, fields: Record<string, unknown> = {}): void {
@@ -86,7 +87,10 @@ export class StructuredLogger {
       ? exception.code : 'INTERNAL_ERROR';
     const fingerprint = createHash('sha256').update(`${code}\n${exception.name}\n${stackFrames}`).digest('hex').slice(0, 24);
     const reference = { errorId: randomUUID(), fingerprint };
-    this.write('error', 'application.failure', { ...fields, ...reference, code, errorType: exception.name, stackFrames });
+    this.write('error', 'application.failure', {
+      ...fields, ...reference, code, errorType: exception.name, stackFrames,
+      ...(this.sensitiveMessages ? { diagnosticMessage: exception.message } : {}),
+    });
     return reference;
   }
 

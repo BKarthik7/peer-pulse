@@ -36,6 +36,15 @@ it('groups failures without logging raw error messages and generates unique supp
   expect(lines.join('')).not.toContain('never-log-this');
 });
 
+it('includes exception text only when sensitive diagnostics are explicitly enabled', () => {
+  const lines: string[] = [];
+  const logger = new StructuredLogger('test', { write: line => lines.push(line) }, 'info', true);
+  logger.failure(new Error('provider rejected password=diagnostic-only'));
+  const entry = JSON.parse(lines[0]!);
+  expect(entry.diagnosticMessage).toBe('provider rejected password=diagnostic-only');
+  expect(entry.event).toBe('application.failure');
+});
+
 it('tolerates failed sinks and cyclic fields', () => {
   const broken = new StructuredLogger('test', { write: () => { throw new Error('sink unavailable'); } });
   expect(() => broken.info('operation.completed')).not.toThrow();
