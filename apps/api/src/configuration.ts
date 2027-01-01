@@ -10,6 +10,7 @@ export class AppConfiguration {
   readonly redisUrl: string;
   readonly sessionSecret: string;
   readonly logLevel: string;
+  readonly sensitiveLogMessages: boolean;
   readonly oidcAllowedOrigins: readonly string[];
   readonly oidcInternalOrigins: Readonly<Record<string, string>>;
   readonly outboxWorkerEnabled: boolean;
@@ -64,6 +65,10 @@ export class AppConfiguration {
     if (!['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'].includes(this.logLevel)) {
       throw new Error('LOG_LEVEL is invalid');
     }
+    const sensitiveLogMessages = environment.SENSITIVE_LOG_MESSAGES ?? 'false';
+    if (!['true', 'false'].includes(sensitiveLogMessages)) throw new Error('SENSITIVE_LOG_MESSAGES must be true or false');
+    if (this.production && sensitiveLogMessages === 'true') throw new Error('SENSITIVE_LOG_MESSAGES is limited to local development');
+    this.sensitiveLogMessages = sensitiveLogMessages === 'true';
     try {
       const origins = this.value(environment, 'OIDC_ALLOWED_ORIGINS', 'http://localhost:8080,http://keycloak:8080').split(',').map(value => new URL(value.trim()));
       if (origins.some(url => !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash || (this.production && url.protocol !== 'https:'))) {

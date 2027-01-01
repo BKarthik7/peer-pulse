@@ -37,7 +37,7 @@ export class ApplicationLogger implements LoggerService {
 @Module({
   providers: [
     { provide: AppConfiguration, useFactory: () => new AppConfiguration() },
-    { provide: StructuredLogger, inject: [AppConfiguration], useFactory: (config: AppConfiguration) => new StructuredLogger('peer-pulse-api', processLogSink, config.logLevel) },
+    { provide: StructuredLogger, inject: [AppConfiguration], useFactory: (config: AppConfiguration) => new StructuredLogger('peer-pulse-api', processLogSink, config.logLevel, config.sensitiveLogMessages) },
     ApplicationLogger,
   ],
   exports: [AppConfiguration, StructuredLogger, ApplicationLogger],
