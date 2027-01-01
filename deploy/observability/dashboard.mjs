@@ -22,7 +22,7 @@ export function dashboardObjects() {
     ...visualizations,
     {
       type: 'search', id: 'pulse-correlated-logs', references: [indexReference], attributes: {
-        title: 'Correlated PeerPulse events', columns: ['service', 'event', 'level', 'traceId', 'errorId', 'fingerprint'], sort: [['@timestamp', 'desc']],
+        title: 'Correlated PeerPulse events', columns: ['summary', 'service', 'event', 'level', 'traceId', 'errorId', 'fingerprint'], sort: [['@timestamp', 'desc']],
         kibanaSavedObjectMeta: { searchSourceJSON: source('') },
       },
     },

@@ -27,6 +27,11 @@ def filter(event)
     @strings.each { |key| event.set(key, document[key][0, 160]) if document[key].is_a?(String) }
     @numbers.each { |key| event.set(key, document[key]) if document[key].is_a?(Numeric) && document[key].finite? }
     @identifiers.each { |key, pattern| event.set(key, document[key]) if document[key].is_a?(String) && pattern.match?(document[key]) }
+    if event.get('event') == 'http.completed' && /\A[A-Z]{3,8}\z/.match?(event.get('method').to_s) && /\A\/[A-Za-z0-9_\/:.\-]{1,150}\z/.match?(event.get('route').to_s) && event.get('statusCode').is_a?(Numeric) && (100..599).cover?(event.get('statusCode'))
+      event.set('summary', "#{event.get('method')} #{event.get('route')} -> #{event.get('statusCode')}")
+    elsif event.get('level') == 'error' && /\A[a-z][a-z0-9.]{1,80}\z/.match?(event.get('event').to_s)
+      event.set('summary', "#{event.get('event')} (ref #{event.get('errorId') || event.get('fingerprint') || 'unavailable'})")
+    end
     timestamp = LogStash::Timestamp.new(Time.iso8601(document['@timestamp'])) if document['@timestamp'].is_a?(String)
   elsif stream == 'traces'
     span = document.dig('resourceSpans', 'scopeSpans', 'spans')
@@ -66,5 +71,17 @@ test 'keeps trace correlation while removing private payloads and HTTP metadata'
   expect('only safe fields survive') do |events|
     events.length == 1 && events[0].get('traceId') == 'a' * 32 &&
       events[0].get('message').nil? && events[0].get('headers').nil? && events[0].get('feedback').nil?
+  end
+end
+
+test 'generates a readable request summary from allowlisted fields only' do
+  parameters { {} }
+  in_event do
+    { '@metadata' => { 'stream' => 'logs' },
+      'document' => { 'service' => 'peer-pulse-api', 'event' => 'http.completed', 'method' => 'GET',
+                      'route' => '/api/ready', 'statusCode' => 200, 'message' => 'private student data' } }
+  end
+  expect('keeps the route and status but drops the message') do |events|
+    events.length == 1 && events[0].get('summary') == 'GET /api/ready -> 200' && events[0].get('message').nil?
   end
 end
