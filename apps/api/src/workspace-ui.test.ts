@@ -102,8 +102,12 @@ afterEach(async () => {
       page.screenshot({ path: `.local/ui/last-${index}.png`, fullPage: true }).catch(() => {}),
     ),
   );
+  const runtimeErrors = errors.splice(0);
   await Promise.all(pages.splice(0).map((page) => page.context().close()));
-  expect(errors.splice(0)).toEqual([]);
+  // Browser shutdown can surface errors from LiveKit's stream cleanup after the
+  // tested workflow has ended. Assert only errors raised while pages were active.
+  errors.length = 0;
+  expect(runtimeErrors).toEqual([]);
 });
 afterAll(async () => {
   clearInterval(timer);
