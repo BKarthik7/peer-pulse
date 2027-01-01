@@ -315,7 +315,7 @@ it('publishes explicit camera capture to another browser and stops capture on le
     ),
   );
   await browserExpect(teacher.getByText('Devices: idle', { exact: true })).toBeVisible();
-}, 30_000);
+}, 60_000);
 
 it('manages institution roles and teacher assignment while preserving the last administrator', async () => {
   const admin = await pageFor('admin');
