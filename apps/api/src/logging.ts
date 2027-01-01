@@ -4,32 +4,33 @@ import { AppConfiguration } from './configuration.js';
 
 @Injectable()
 export class ApplicationLogger implements LoggerService {
-  constructor(@Inject(StructuredLogger) readonly structured: StructuredLogger) {}
+  constructor(@Inject(StructuredLogger) readonly structured: StructuredLogger, @Inject(AppConfiguration) private readonly config: AppConfiguration = new AppConfiguration()) {}
 
-  log(_message: unknown, context?: string): void {
-    this.structured.info('framework.message', this.fields(context));
+  log(message: unknown, context?: string): void {
+    this.structured.info('framework.message', this.fields(context, message));
   }
 
   error(message: unknown, stack?: string, context?: string): void {
-    this.structured.failure(message instanceof Error ? message : new Error('Framework failure'), this.fields(context));
+    this.structured.failure(message instanceof Error ? message : new Error(this.config.sensitiveLogMessages ? String(message) : 'Framework failure'), this.fields(context));
   }
 
-  warn(_message: unknown, context?: string): void {
-    this.structured.warn('framework.warning', this.fields(context));
+  warn(message: unknown, context?: string): void {
+    this.structured.warn('framework.warning', this.fields(context, message));
   }
 
-  debug(_message: unknown, context?: string): void {
-    this.structured.debug('framework.debug', this.fields(context));
+  debug(message: unknown, context?: string): void {
+    this.structured.debug('framework.debug', this.fields(context, message));
   }
 
   verbose(message: unknown, context?: string): void {
     this.debug(message, context);
   }
 
-  private fields(context?: string): Record<string, unknown> {
+  private fields(context?: string, message?: unknown): Record<string, unknown> {
     // Framework messages can embed a raw request or provider response. Preserve
     // source identity and hashed error references without copying that payload.
-    return context && /^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/.test(context) ? { context } : {};
+    const fields = context && /^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/.test(context) ? { context } : {};
+    return this.config.sensitiveLogMessages && message !== undefined ? { ...fields, diagnosticMessage: String(message) } : fields;
   }
 }
 

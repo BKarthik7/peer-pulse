@@ -27,7 +27,7 @@ def filter(event)
     @strings.each { |key| event.set(key, document[key][0, 160]) if document[key].is_a?(String) }
     @numbers.each { |key| event.set(key, document[key]) if document[key].is_a?(Numeric) && document[key].finite? }
     @identifiers.each { |key, pattern| event.set(key, document[key]) if document[key].is_a?(String) && pattern.match?(document[key]) }
-    if document['event'] == 'application.failure' && document['diagnosticMessage'].is_a?(String)
+    if document['service'] == 'peer-pulse-api' && document['diagnosticMessage'].is_a?(String)
       event.set('diagnosticMessage', document['diagnosticMessage'][0, 2048])
     end
     if event.get('event') == 'http.completed' && /\A[A-Z]{3,8}\z/.match?(event.get('method').to_s) && /\A\/[A-Za-z0-9_\/:.\-]{1,150}\z/.match?(event.get('route').to_s) && event.get('statusCode').is_a?(Numeric) && (100..599).cover?(event.get('statusCode'))
@@ -89,7 +89,7 @@ test 'generates a readable request summary from allowlisted fields only' do
   end
 end
 
-test 'indexes an explicitly emitted diagnostic message on failure events' do
+test 'indexes an explicitly emitted diagnostic message from the API' do
   parameters { {} }
   in_event do
     { '@metadata' => { 'stream' => 'logs' },

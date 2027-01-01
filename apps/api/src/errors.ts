@@ -2,6 +2,7 @@ import { Catch, HttpException, Inject, type ArgumentsHost, type ExceptionFilter 
 import { StructuredLogger, currentLogContext, createLogContext } from '@peer-pulse/logging';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { AppConfiguration } from './configuration.js';
 
 export class ApiError extends Error {
   constructor(readonly code: string, readonly status: number, message: string, options?: ErrorOptions) {
@@ -12,7 +13,7 @@ export class ApiError extends Error {
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
-  constructor(@Inject(StructuredLogger) private readonly logger: StructuredLogger) {}
+  constructor(@Inject(StructuredLogger) private readonly logger: StructuredLogger, @Inject(AppConfiguration) private readonly config: AppConfiguration) {}
 
   catch(error: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
@@ -34,7 +35,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
     const cause = error instanceof ApiError && error.cause !== undefined ? error.cause : error;
     const errorId = status >= 500 ? this.logger.failure(cause, { ...response.locals.authLogContext, statusCode: status }).errorId : randomUUID();
-    if (status < 500) this.logger.warn('request.rejected', { ...response.locals.authLogContext, statusCode: status, code, errorId });
+    if (status < 500) this.logger.warn('request.rejected', {
+      ...response.locals.authLogContext, statusCode: status, code, errorId,
+      ...(this.config.sensitiveLogMessages && error instanceof Error ? { diagnosticMessage: error.message } : {}),
+    });
     response.status(status).json({
       error: { code, message, errorId, traceId: (currentLogContext() ?? createLogContext()).traceId },
     });
