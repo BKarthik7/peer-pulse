@@ -45,6 +45,16 @@ it('includes exception text only when sensitive diagnostics are explicitly enabl
   expect(entry.event).toBe('application.failure');
 });
 
+it('records the application file and line without copying arbitrary stack text into the site', () => {
+  const lines: string[] = [];
+  const error = new Error('private detail');
+  error.stack = 'Error: private detail\n    at Database.query (/app/apps/api/dist/database.js:29:7)\n    at secret (/tmp/password=private)';
+  new StructuredLogger('test', { write: line => lines.push(line) }).failure(error);
+  const entry = JSON.parse(lines[0]!);
+  expect(entry.failureSite).toBe('apps/api/dist/database.js:29:7');
+  expect(entry.diagnosticMessage).toBeUndefined();
+});
+
 it('tolerates failed sinks and cyclic fields', () => {
   const broken = new StructuredLogger('test', { write: () => { throw new Error('sink unavailable'); } });
   expect(() => broken.info('operation.completed')).not.toThrow();
