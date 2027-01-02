@@ -1,0 +1,12 @@
+{
+  "simulatedStudents": 56,
+  "classes": 7,
+  "teamsPerClass": 4,
+  "studentsPerTeam": 2,
+  "presentationsInMainClass": 4,
+  "apiReplicas": 2,
+  "steadySeconds": 311,
+  "successfulAuthenticatedReads": 3528,
+  "failedAuthenticatedReads": 0,
+  "capturedAt": "2026-12-30T17:06:02.045Z"
+}
