@@ -174,6 +174,7 @@ await write(
 );
 const livekit = {
   port: 7880,
+  prometheus_port: 6789,
   keys: { [state.livekitKey]: state.livekitSecret },
   redis: { address: 'redis:6379', password: state.redisPassword },
   room: { max_participants: 500, empty_timeout: 120, departure_timeout: 30 },

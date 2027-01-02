@@ -65,6 +65,7 @@ export class StructuredLogger {
     private readonly service: string,
     private readonly sink: LogSink = processLogSink,
     private readonly minimumLevel = 'info',
+    private readonly sensitiveMessages = false,
   ) {}
 
   debug(event: string, fields: Record<string, unknown> = {}): void {
@@ -82,11 +83,15 @@ export class StructuredLogger {
   failure(error: unknown, fields: Record<string, unknown> = {}): ErrorReference {
     const exception = error instanceof Error ? error : new Error('Unknown failure');
     const stackFrames = (exception.stack ?? '').split('\n').filter(line => /^\s+at /.test(line)).join('\n');
+    const failureSite = /\b((?:apps\/api|packages\/[A-Za-z0-9_-]+)\/(?:src|dist)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:[.-][A-Za-z0-9_-]+)*\.[cm]?[jt]s:\d{1,6}:\d{1,4})\b/.exec(stackFrames)?.[1];
     const code = 'code' in exception && typeof exception.code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(exception.code)
       ? exception.code : 'INTERNAL_ERROR';
     const fingerprint = createHash('sha256').update(`${code}\n${exception.name}\n${stackFrames}`).digest('hex').slice(0, 24);
     const reference = { errorId: randomUUID(), fingerprint };
-    this.write('error', 'application.failure', { ...fields, ...reference, code, errorType: exception.name, stackFrames });
+    this.write('error', 'application.failure', {
+      ...fields, ...reference, code, errorType: exception.name, stackFrames, failureSite,
+      ...(this.sensitiveMessages ? { diagnosticMessage: exception.message } : {}),
+    });
     return reference;
   }
 

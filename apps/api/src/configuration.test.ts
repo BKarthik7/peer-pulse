@@ -10,6 +10,12 @@ it('requires explicit production configuration and HTTPS', () => {
   expect(() => new AppConfiguration({ NODE_ENV: 'production', PUBLIC_URL: 'http://example.test' })).toThrow('HTTPS');
 });
 
+it('requires an explicit local switch for sensitive exception messages', () => {
+  expect(new AppConfiguration({ NODE_ENV: 'development' }).sensitiveLogMessages).toBe(false);
+  expect(new AppConfiguration({ NODE_ENV: 'development', SENSITIVE_LOG_MESSAGES: 'true' }).sensitiveLogMessages).toBe(true);
+  expect(() => new AppConfiguration({ SENSITIVE_LOG_MESSAGES: 'yes' })).toThrow('SENSITIVE_LOG_MESSAGES');
+});
+
 it('rejects mismatched dependency protocols without disclosing credentials', () => {
   expect(() => new AppConfiguration({ DATABASE_URL: 'https://user:secret@example.test' })).toThrow('DATABASE_URL uses an unsupported protocol');
 });

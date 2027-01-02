@@ -4,7 +4,11 @@
 {{- end -}}
 {{- $tail := printf "[INPUT]\n    Name tail\n    Tag pulse.application\n    Path /var/log/containers/*_%s_api-*.log,/var/log/containers/*_%s_web-*.log,/var/log/containers/*_%s_media-proxy-*.log,/var/log/containers/*_%s_nginx-*.log\n    multiline.parser docker, cri\n    DB /var/fluent-bit/storage/tail.db\n    Read_from_Head true\n    Buffer_Max_Size 256K\n    Skip_Long_Lines On\n    Mem_Buf_Limit 8M\n    storage.type filesystem\n\n[OUTPUT]" .Values.application.namespace .Values.application.namespace .Values.application.namespace .Values.application.namespace -}}
 {{- $apiDiscovery := printf "dns_sd_configs:\n      - names: [%s-metrics.%s.svc]\n        type: A\n        port: 3001" .Values.application.service .Values.application.namespace -}}
-{{- $prometheus := .Files.Get "prometheus.yml" | replace "static_configs:\n      - targets: [api:3001]" $apiDiscovery | replace "static_configs:\n      - targets: [fluent-bit:2020]" "dns_sd_configs:\n      - names: [fluent-bit]\n        type: A\n        port: 2020" -}}
+{{- $appPrefix := trimSuffix "-api" .Values.application.service -}}
+{{- $prometheus := .Files.Get "prometheus.yml" | replace "dns_sd_configs:\n      - names: [api]\n        type: A\n        port: 3001" $apiDiscovery | replace "static_configs:\n      - targets: [fluent-bit:2020]" "dns_sd_configs:\n      - names: [fluent-bit]\n        type: A\n        port: 2020" | replace "targets: [livekit:6789]" (printf "targets: [%s-livekit.%s.svc:6789]" $appPrefix .Values.application.namespace) | replace "targets: [keycloak:9000]" (printf "targets: [%s-keycloak.%s.svc:9000]" $appPrefix .Values.application.namespace) -}}
+{{- if .Values.application.gatewayMetrics -}}
+{{- $prometheus = printf "%s  - job_name: peer-pulse-gateway\n    dns_sd_configs:\n      - names: [%s-gateway-metrics.%s.svc]\n        type: A\n        port: 9113\n" $prometheus $appPrefix .Values.application.namespace -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

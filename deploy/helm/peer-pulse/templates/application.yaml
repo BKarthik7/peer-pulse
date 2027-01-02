@@ -77,11 +77,13 @@ spec:
             periodSeconds: 10
           {{- else }}
           env:
-            - { name: API_UPSTREAM, value: {{ printf "%s-api:3001" $name | quote }} }
+            # NGINX's runtime resolver does not apply the pod's DNS search suffix.
+            # Use absolute service names so upstream addresses refresh correctly.
+            - { name: API_UPSTREAM, value: {{ printf "%s-api.%s.svc.cluster.local:3001" $name $root.Release.Namespace | quote }} }
             {{- if eq $component "web" }}
-            - { name: MEDIA_UPSTREAM, value: {{ printf "%s-media-proxy:8080" $name | quote }} }
+            - { name: MEDIA_UPSTREAM, value: {{ printf "%s-media-proxy.%s.svc.cluster.local:8080" $name $root.Release.Namespace | quote }} }
             {{- else }}
-            - { name: LIVEKIT_UPSTREAM, value: {{ printf "%s-livekit:7880" $name | quote }} }
+            - { name: LIVEKIT_UPSTREAM, value: {{ printf "%s-livekit.%s.svc.cluster.local:7880" $name $root.Release.Namespace | quote }} }
             - name: MEDIA_GATEWAY_SECRET
               valueFrom:
                 secretKeyRef: { name: {{ $root.Values.secrets.mediaProxy }}, key: MEDIA_GATEWAY_SECRET }

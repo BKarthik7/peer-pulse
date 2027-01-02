@@ -202,6 +202,36 @@ services:
     restart: unless-stopped
     logging: *operational-logs
 
+  grafana:
+    image: grafana/grafana:12.3.1@sha256:2175aaa91c96733d86d31cf270d5310b278654b03f5718c59de12a865380a31f
+    environment:
+      GF_SECURITY_ADMIN_USER: pulse_operator
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Configure observability first}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./deploy/observability/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/peer-pulse.yaml:ro
+      - ./deploy/observability/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/peer-pulse.yaml:ro
+      - ./deploy/observability/grafana/dashboards:/etc/grafana/peer-pulse-dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3002:3000"]
+    depends_on: { prometheus: { condition: service_started } }
+    healthcheck:
+      test: [CMD-SHELL, 'wget -qO- http://localhost:3000/api/health | grep -Eq ''"database"[[:space:]]*:[[:space:]]*"ok"''']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *operational-logs
+
 volumes:
   elasticsearch-tls:
   logstash-tls:
@@ -212,3 +242,4 @@ volumes:
   fluent-bit-storage:
   prometheus-token:
   prometheus-data:
+  grafana-data:

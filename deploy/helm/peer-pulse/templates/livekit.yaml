@@ -6,7 +6,7 @@ metadata:
 spec:
   # Raw signaling remains cluster-internal and is restricted by NetworkPolicy.
   selector: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: livekit }
-  ports: [{ name: signaling, port: 7880, targetPort: signaling }]
+  ports: [{ name: signaling, port: 7880, targetPort: signaling }, { name: metrics, port: 6789, targetPort: metrics }]
 ---
 apiVersion: v1
 kind: Service
@@ -56,6 +56,7 @@ spec:
           env: [{ name: LIVEKIT_NODE_IP, value: {{ .Values.livekit.nodeIp | quote }} }]
           ports:
             - { name: signaling, containerPort: 7880 }
+            - { name: metrics, containerPort: 6789 }
             - { name: rtc-tcp, containerPort: {{ .Values.livekit.tcpPort }}, protocol: TCP }
             - { name: rtc-udp, containerPort: {{ .Values.livekit.udpPort }}, protocol: UDP }
             - { name: turn-udp, containerPort: {{ .Values.livekit.turnUdpPort }}, protocol: UDP }

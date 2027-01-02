@@ -76,6 +76,7 @@ export class ObservabilityBootstrap {
       const keyword = { type: 'keyword', ignore_above: 256 };
       const properties = Object.fromEntries(['service', 'level', 'event', 'method', 'route', 'traceId', 'spanId', 'parentSpanId', 'operationId', 'tenantId', 'connectionId', 'actorHash', 'errorId', 'fingerprint', 'code', 'errorType', 'operation', 'dependency', 'context', 'upstreamStatus', 'upstreamConnectSeconds', 'upstreamResponseSeconds', 'name'].map(key => [key, keyword]));
       Object.assign(properties, { '@timestamp': { type: 'date' }, statusCode: { type: 'integer' }, durationMs: { type: 'double' }, durationSeconds: { type: 'double' }, attempt: { type: 'long' }, affectedRows: { type: 'long' } });
+      if (stream === 'logs') Object.assign(properties, { summary: keyword, failureSite: keyword, diagnosticMessage: { type: 'text' }, diagnosticStack: { type: 'text' } });
       await this.update(es, `/_index_template/${prefix}`, {
         index_patterns: [`${prefix}-*`], priority: 200,
         template: {
@@ -86,6 +87,7 @@ export class ObservabilityBootstrap {
       const alias = await this.send(es, `/_alias/${prefix}-write`);
       if (alias.status === 404) await this.update(es, `/${prefix}-000001`, { aliases: { [`${prefix}-write`]: { is_write_index: true } } });
       else if (alias.status !== 200) throw new Error('Unable to inspect the existing telemetry write alias');
+      if (stream === 'logs') await this.update(es, `/${prefix}-*/_mapping`, { properties: { summary: keyword, failureSite: keyword, diagnosticMessage: { type: 'text' }, diagnosticStack: { type: 'text' } } });
     }
     console.log('Observability ingest role, write aliases and seven-day retention are configured.');
   }

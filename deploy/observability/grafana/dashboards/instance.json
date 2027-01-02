@@ -1,0 +1,501 @@
+{
+  "uid": "peerpulse-instance",
+  "title": "PeerPulse · API instance",
+  "description": "Select an API instance or Kubernetes pod. Time-window percentiles describe samples for that instance.",
+  "tags": [
+    "peer-pulse",
+    "operations"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "timezone": "browser",
+  "editable": false,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Scrape health",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "targets": [
+        {
+          "expr": "up{job=\"peer-pulse-api\",instance=\"$instance\"}",
+          "legendFormat": "up",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "HTTP responses 2xx / 4xx / 5xx",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 16,
+        "h": 5
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"2xx\"}[5m]))",
+          "legendFormat": "2xx",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"4xx\"}[5m]))",
+          "legendFormat": "4xx",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"5xx\"}[5m]))",
+          "legendFormat": "5xx",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Request latency p50 / p95 / p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(peer_pulse_http_duration_seconds_bucket{job=\"peer-pulse-api\",instance=\"$instance\"}[5m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(peer_pulse_http_duration_seconds_bucket{job=\"peer-pulse-api\",instance=\"$instance\"}[5m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(peer_pulse_http_duration_seconds_bucket{job=\"peer-pulse-api\",instance=\"$instance\"}[5m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Request latency distribution",
+      "type": "heatmap",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Requests per second in each latency band over time. Prometheus cumulative buckets are converted by Grafana heatmap format.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (le) (rate(peer_pulse_http_duration_seconds_bucket{job=\"peer-pulse-api\",instance=\"$instance\"}[5m]))",
+          "legendFormat": "{{le}}",
+          "refId": "A",
+          "format": "heatmap"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "calculate": false,
+        "yAxis": {
+          "axisPlacement": "left",
+          "reverse": false,
+          "unit": "s"
+        },
+        "rowsFrame": {
+          "layout": "auto"
+        },
+        "color": {
+          "mode": "scheme",
+          "scheme": "Spectral",
+          "fill": "dark-orange",
+          "scale": "exponential",
+          "exponent": 0.5,
+          "steps": 64,
+          "reverse": false
+        },
+        "cellGap": 1,
+        "filterValues": {
+          "le": 0
+        },
+        "tooltip": {
+          "mode": "single",
+          "yHistogram": false,
+          "showColorScale": true
+        },
+        "legend": {
+          "show": true
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "CPU cores / time-window p50 p95 p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Quantiles of one instance’s CPU samples during the chosen window.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(peer_pulse_process_cpu_seconds_total{job=\"peer-pulse-api\",instance=\"$instance\"}[5m])",
+          "legendFormat": "current",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.5, (rate(peer_pulse_process_cpu_seconds_total{job=\"peer-pulse-api\",instance=\"$instance\"}[1m]))[$window:1m])",
+          "legendFormat": "p50",
+          "refId": "B"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (rate(peer_pulse_process_cpu_seconds_total{job=\"peer-pulse-api\",instance=\"$instance\"}[1m]))[$window:1m])",
+          "legendFormat": "p95",
+          "refId": "C"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (rate(peer_pulse_process_cpu_seconds_total{job=\"peer-pulse-api\",instance=\"$instance\"}[1m]))[$window:1m])",
+          "legendFormat": "p99",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Resident memory / time-window p50 p95 p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Quantiles of one instance’s memory samples during the chosen window.",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "peer_pulse_process_resident_memory_bytes{job=\"peer-pulse-api\",instance=\"$instance\"}",
+          "legendFormat": "current",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.5, peer_pulse_process_resident_memory_bytes{job=\"peer-pulse-api\",instance=\"$instance\"}[$window])",
+          "legendFormat": "p50",
+          "refId": "B"
+        },
+        {
+          "expr": "quantile_over_time(0.95, peer_pulse_process_resident_memory_bytes{job=\"peer-pulse-api\",instance=\"$instance\"}[$window])",
+          "legendFormat": "p95",
+          "refId": "C"
+        },
+        {
+          "expr": "quantile_over_time(0.99, peer_pulse_process_resident_memory_bytes{job=\"peer-pulse-api\",instance=\"$instance\"}[$window])",
+          "legendFormat": "p99",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "2xx / 4xx / 5xx rate time-window p50 p95 p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Quantiles of status-class rate samples over the chosen window. Empty classes may have no series.",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.5, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"2xx\"}[1m])))[$window:1m])",
+          "legendFormat": "2xx p50",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"2xx\"}[1m])))[$window:1m])",
+          "legendFormat": "2xx p95",
+          "refId": "B"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"2xx\"}[1m])))[$window:1m])",
+          "legendFormat": "2xx p99",
+          "refId": "C"
+        },
+        {
+          "expr": "quantile_over_time(0.5, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"4xx\"}[1m])))[$window:1m])",
+          "legendFormat": "4xx p50",
+          "refId": "D"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"4xx\"}[1m])))[$window:1m])",
+          "legendFormat": "4xx p95",
+          "refId": "E"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"4xx\"}[1m])))[$window:1m])",
+          "legendFormat": "4xx p99",
+          "refId": "F"
+        },
+        {
+          "expr": "quantile_over_time(0.5, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"5xx\"}[1m])))[$window:1m])",
+          "legendFormat": "5xx p50",
+          "refId": "G"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"5xx\"}[1m])))[$window:1m])",
+          "legendFormat": "5xx p95",
+          "refId": "H"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (sum(rate(peer_pulse_http_requests_total{job=\"peer-pulse-api\",instance=\"$instance\",status_class=\"5xx\"}[1m])))[$window:1m])",
+          "legendFormat": "5xx p99",
+          "refId": "I"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Logging queue and dropped records",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "peer_pulse_log_queued_bytes{job=\"peer-pulse-api\",instance=\"$instance\"}",
+          "legendFormat": "queued bytes",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(peer_pulse_log_dropped_records{job=\"peer-pulse-api\",instance=\"$instance\"}[5m])",
+          "legendFormat": "dropped/s",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "instance",
+        "label": "API instance / pod",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "peerpulse-prometheus"
+        },
+        "query": {
+          "query": "label_values(up{job=\"peer-pulse-api\"}, instance)",
+          "refId": "variable"
+        },
+        "refresh": 2,
+        "includeAll": false,
+        "multi": false,
+        "sort": 1
+      },
+      {
+        "name": "window",
+        "label": "Sample window",
+        "type": "custom",
+        "query": "15m,1h,6h",
+        "options": [
+          {
+            "text": "15m",
+            "value": "15m",
+            "selected": false
+          },
+          {
+            "text": "1h",
+            "value": "1h",
+            "selected": true
+          },
+          {
+            "text": "6h",
+            "value": "6h",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "1h",
+          "value": "1h"
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  }
+}

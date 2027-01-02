@@ -1,0 +1,519 @@
+{
+  "uid": "peerpulse-media-sso",
+  "title": "PeerPulse \u00b7 Media and SSO",
+  "description": "LiveKit and Keycloak health. Request and media quality percentiles are histogram-derived; resource percentiles are sample quantiles.",
+  "tags": [
+    "peer-pulse",
+    "operations"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "timezone": "browser",
+  "editable": false,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "LiveKit and Keycloak scrape health",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Each instance should remain at one; no series means discovery failed.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "expr": "up{job=\"peer-pulse-livekit\"}",
+          "legendFormat": "LiveKit {{instance}}",
+          "refId": "A"
+        },
+        {
+          "expr": "up{job=\"peer-pulse-keycloak\"}",
+          "legendFormat": "Keycloak {{instance}}",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Active rooms and participants",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "sum(livekit_room_total{job=\"peer-pulse-livekit\"})",
+          "legendFormat": "rooms",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(livekit_participant_total{job=\"peer-pulse-livekit\"})",
+          "legendFormat": "participants",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Participant count time-window p50 / p95 / p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Quantiles of observed participant-count samples, not participant quality scores.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.5, (sum(livekit_participant_total{job=\"peer-pulse-livekit\"}))[$window:1m])",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (sum(livekit_participant_total{job=\"peer-pulse-livekit\"}))[$window:1m])",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (sum(livekit_participant_total{job=\"peer-pulse-livekit\"}))[$window:1m])",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "LiveKit packet rate by type",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Packet counter resets when the media node restarts.",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "sum by (type) (rate(livekit_node_packet_total{job=\"peer-pulse-livekit\"}[5m]))",
+          "legendFormat": "{{type}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "LiveKit media quality p50 / p95 / p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Estimated from quality score histogram buckets; requires completed samples.",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(livekit_quality_score_bucket{job=\"peer-pulse-livekit\"}[5m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(livekit_quality_score_bucket{job=\"peer-pulse-livekit\"}[5m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(livekit_quality_score_bucket{job=\"peer-pulse-livekit\"}[5m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "LiveKit API latency p50 / p95 / p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(livekit_node_twirp_request_latency_ms_bucket{job=\"peer-pulse-livekit\"}[5m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(livekit_node_twirp_request_latency_ms_bucket{job=\"peer-pulse-livekit\"}[5m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(livekit_node_twirp_request_latency_ms_bucket{job=\"peer-pulse-livekit\"}[5m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Keycloak HTTP responses by status",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"peer-pulse-keycloak\"}[5m]))",
+          "legendFormat": "{{status}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Keycloak mean request time and time-window p50 / p95 / p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Time-window quantiles of mean request-time samples; Keycloak does not expose a request histogram here.",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"peer-pulse-keycloak\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"peer-pulse-keycloak\"}[5m])), 0.000001)",
+          "legendFormat": "mean",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.5, (sum(rate(http_server_requests_seconds_sum{job=\"peer-pulse-keycloak\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"peer-pulse-keycloak\"}[5m])), 0.000001))[$window:1m])",
+          "legendFormat": "p50",
+          "refId": "B"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (sum(rate(http_server_requests_seconds_sum{job=\"peer-pulse-keycloak\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"peer-pulse-keycloak\"}[5m])), 0.000001))[$window:1m])",
+          "legendFormat": "p95",
+          "refId": "C"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (sum(rate(http_server_requests_seconds_sum{job=\"peer-pulse-keycloak\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"peer-pulse-keycloak\"}[5m])), 0.000001))[$window:1m])",
+          "legendFormat": "p99",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Keycloak database pool use",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(agroal_active_count{job=\"peer-pulse-keycloak\"})",
+          "legendFormat": "active",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(agroal_available_count{job=\"peer-pulse-keycloak\"})",
+          "legendFormat": "available",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(agroal_awaiting_count{job=\"peer-pulse-keycloak\"})",
+          "legendFormat": "waiting",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Keycloak JVM heap time-window p50 / p95 / p99",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "peerpulse-prometheus"
+      },
+      "description": "Quantiles of JVM heap samples over the selected window.",
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.5, (sum(jvm_memory_used_bytes{job=\"peer-pulse-keycloak\",area=\"heap\"}))[$window:1m])",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.95, (sum(jvm_memory_used_bytes{job=\"peer-pulse-keycloak\",area=\"heap\"}))[$window:1m])",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "quantile_over_time(0.99, (sum(jvm_memory_used_bytes{job=\"peer-pulse-keycloak\",area=\"heap\"}))[$window:1m])",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "window",
+        "label": "Sample window",
+        "type": "custom",
+        "query": "15m,1h,6h",
+        "options": [
+          {
+            "text": "15m",
+            "value": "15m",
+            "selected": false
+          },
+          {
+            "text": "1h",
+            "value": "1h",
+            "selected": true
+          },
+          {
+            "text": "6h",
+            "value": "6h",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "1h",
+          "value": "1h"
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  }
+}

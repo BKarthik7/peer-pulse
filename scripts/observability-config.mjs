@@ -28,6 +28,11 @@ export async function configureObservability(directory = resolve('.local/observa
     await writeFile(statePath, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   }
   if (state.version !== 1 || ['elasticPassword', 'writerPassword', 'kibanaPassword', 'observerPassword', 'telemetrySecret', 'encryptionKey', 'securityKey', 'reportingKey'].some(key => !/^[A-Za-z0-9_-]{48}$/.test(state[key] ?? ''))) throw new Error('Invalid existing observability credentials; preserve and inspect the private configuration');
+  if (!state.grafanaPassword) {
+    state.grafanaPassword = randomBytes(36).toString('base64url');
+    await privateWrite(statePath, JSON.stringify(state, null, 2) + '\n');
+  }
+  if (!/^[A-Za-z0-9_-]{48}$/.test(state.grafanaPassword)) throw new Error('Invalid Grafana credential in private observability configuration');
   await chmod(statePath, 0o600);
   const caKey = resolve(directory, 'ca.key');
   const caCert = resolve(directory, 'ca.crt');
@@ -74,6 +79,7 @@ export async function configureObservability(directory = resolve('.local/observa
     KIBANA_ENCRYPTION_KEY: state.encryptionKey,
     KIBANA_SECURITY_KEY: state.securityKey,
     KIBANA_REPORTING_KEY: state.reportingKey,
+    GRAFANA_ADMIN_PASSWORD: state.grafanaPassword,
   };
   await privateWrite(resolve(directory, 'compose.env'), Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
   await privateWrite(resolve(directory, 'prometheus.token'), state.telemetrySecret);

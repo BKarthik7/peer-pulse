@@ -4,7 +4,8 @@
   "elasticsearch" (dict "ingress" (list "logstash" "kibana" "operator") "port" 9200 "egress" (dict))
   "logstash" (dict "ingress" (list "fluent-bit") "port" 8080 "egress" (dict "elasticsearch" 9200))
   "kibana" (dict "ingress" (list "operator") "port" 5601 "egress" (dict "elasticsearch" 9200))
-  "prometheus" (dict "ingress" (list "operator") "port" 9090 "egress" (dict "fluent-bit" 2020))
+  "prometheus" (dict "ingress" (list "operator" "grafana") "port" 9090 "egress" (dict "fluent-bit" 2020))
+  "grafana" (dict "ingress" (list "operator") "port" 3000 "egress" (dict "prometheus" 9090))
   "fluent-bit" (dict "ingress" (list "prometheus") "port" 2020 "egress" (dict "logstash" 8080))
   "operator" (dict "ingress" (list) "port" 3001 "egress" (dict "elasticsearch" 9200 "kibana" 5601 "prometheus" 9090))
 -}}
@@ -55,6 +56,26 @@ spec:
           podSelector:
             matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: api }
       ports: [{ port: 3001, protocol: TCP }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: keycloak }
+      ports: [{ port: 9000, protocol: TCP }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ $root.Values.application.release }}, app.kubernetes.io/component: livekit }
+      ports: [{ port: 6789, protocol: TCP }]
+    {{- if $root.Values.application.gatewayMetrics }}
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $root.Values.application.namespace }} }
+          podSelector:
+            matchLabels: { peer-pulse.io/gateway: {{ $root.Values.application.release | quote }} }
+      ports: [{ port: 9113, protocol: TCP }]
+    {{- end }}
     {{- end }}
 {{- end }}
 {{- end }}
